@@ -13,7 +13,9 @@ async def test_create_sale_success_and_stock_deduction(client, employee_token, d
         {"$set": {"role": (await db["roles"].find_one({"name": "employee"}))["_id"]}},
     )
 
-    with patch("app.modules.products.service.upload_image") as mock_upload:
+    with patch(
+        "app.modules.products.services.product_service.upload_image"
+    ) as mock_upload:
         mock_upload.return_value = {
             "secure_url": "https://fake.cloud/img.jpg",
             "public_id": "fk001",

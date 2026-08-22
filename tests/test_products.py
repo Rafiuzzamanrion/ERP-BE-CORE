@@ -9,7 +9,9 @@ async def test_create_product_success(client, admin_token, db):
         {"name": "electronics", "description": "Electronics"}
     )
 
-    with patch("app.modules.products.service.upload_image") as mock_upload:
+    with patch(
+        "app.modules.products.services.product_service.upload_image"
+    ) as mock_upload:
         mock_upload.return_value = {
             "secure_url": "https://fake.cloud/image.jpg",
             "public_id": "fake123",
@@ -60,7 +62,9 @@ async def test_create_product_duplicate_sku(client, admin_token, db):
         {"name": "electronics", "description": "Electronics"}
     )
 
-    with patch("app.modules.products.service.upload_image") as mock_upload:
+    with patch(
+        "app.modules.products.services.product_service.upload_image"
+    ) as mock_upload:
         mock_upload.return_value = {
             "secure_url": "https://fake.cloud/image.jpg",
             "public_id": "fake456",

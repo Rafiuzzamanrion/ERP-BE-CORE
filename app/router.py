@@ -2,13 +2,13 @@ from fastapi import APIRouter
 
 from app.core.config import settings
 from app.infrastructure.mongo.client import get_db
-from app.modules.auth.router import router as auth_router
-from app.modules.categories.router import router as categories_router
-from app.modules.dashboard.router import router as dashboard_router
-from app.modules.products.router import router as products_router
-from app.modules.roles.router import permissions_router, roles_router
-from app.modules.sales.router import router as sales_router
-from app.modules.users.router import router as users_router
+from app.modules.auth.routers.auth_router import router as auth_router
+from app.modules.categories.routers.category_router import router as categories_router
+from app.modules.dashboard.routers.dashboard_router import router as dashboard_router
+from app.modules.products.routers.product_router import router as products_router
+from app.modules.roles.routers.role_router import permissions_router, roles_router
+from app.modules.sales.routers.sale_router import router as sales_router
+from app.modules.users.routers.user_router import router as users_router
 
 router = APIRouter()
 
