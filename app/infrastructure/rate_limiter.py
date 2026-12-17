@@ -58,4 +58,3 @@ def rate_limit(max_requests: int, window_seconds: int):
     Usage: @rate_limit(20, 900)
     """
     return limiter.limit(f"{max_requests}/{window_seconds}seconds")
-

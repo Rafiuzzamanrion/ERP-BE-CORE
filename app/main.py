@@ -17,7 +17,6 @@ from app.core.exceptions import (
 from app.core.http_status import HttpStatus
 from app.infrastructure.cloudinary import init_cloudinary
 from app.infrastructure.logging import LoggingMiddleware, create_logger, setup_logging
-from app.infrastructure.mongo.client import close_db, init_db
 from app.infrastructure.rate_limiter import limiter
 from app.router import router as api_router
 from app.schemas.response import ApiResponse
@@ -36,16 +35,14 @@ async def _rate_limit_handler(request: Request, exc: RateLimitExceeded):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     setup_logging()
-    await init_db()
     init_cloudinary()
     logger.info("server_started", port=settings.PORT, env=settings.NODE_ENV)
     yield
-    await close_db()
     logger.info("server_shutdown")
 
 
 app = FastAPI(
-    title="ERP Inventory & Sales Management API",
+    title="ERP API",
     version="1.0.0",
     docs_url="/api-docs",
     openapi_url="/api-docs.json",
@@ -80,6 +77,3 @@ if __name__ == "__main__":
         port=settings.PORT,
         reload=settings.is_development,
     )
-
-x = 1
-y = 2
