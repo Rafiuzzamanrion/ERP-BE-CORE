@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "erp-dev",
+      "credentials": [
+        { "accessKey": "erp-dev-access", "secretKey": "erp-dev-secret" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

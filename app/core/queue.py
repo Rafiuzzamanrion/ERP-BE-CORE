@@ -1,0 +1,50 @@
+"""Background jobs. The rest of the app uses only this file, so arq can be swapped."""
+
+from arq import create_pool, cron
+from arq.connections import ArqRedis, RedisSettings
+from arq.cron import CronJob
+
+from app.core.config import settings
+from app.core.redis import get_redis
+
+QUEUE_NAME = "erp:jobs"
+HEARTBEAT_KEY = "erp:worker:heartbeat"
+HEARTBEAT_SECONDS = 15
+# Long enough that a short pause of the worker does not look like an outage.
+HEARTBEAT_TTL = 60
+
+_pool: ArqRedis | None = None
+
+
+def redis_settings() -> RedisSettings:
+    redis = RedisSettings.from_dsn(settings.REDIS_URL)
+    redis.conn_timeout = 5  # arq's own default is one second
+    return redis
+
+
+async def enqueue_job(name: str, *args) -> None:
+    """Run the job function called `name` in the worker. Arguments: ids, not secrets."""
+    global _pool
+    if _pool is None:
+        _pool = await create_pool(redis_settings(), default_queue_name=QUEUE_NAME)
+    await _pool.enqueue_job(name, *args)
+
+
+async def close_queue() -> None:
+    global _pool
+    if _pool is not None:
+        await _pool.aclose()
+        _pool = None
+
+
+def every_seconds(job, seconds: int) -> CronJob:
+    return cron(job, second=set(range(0, 60, seconds)), run_at_startup=True)
+
+
+async def heartbeat(_ctx: dict) -> None:
+    """A cron job, so it stops when jobs stop running, not only when the worker dies."""
+    await get_redis().set(HEARTBEAT_KEY, "alive", ex=HEARTBEAT_TTL)
+
+
+async def worker_is_alive() -> bool:
+    return bool(await get_redis().exists(HEARTBEAT_KEY))

@@ -1,0 +1,56 @@
+"""The job worker: `uv run arq app.jobs.worker.WorkerSettings`."""
+
+import logging
+from typing import ClassVar
+
+from app.core.base_model import import_all_models
+from app.core.database import init_database
+from app.core.lifespan import close_connections
+from app.core.logger import create_logger, setup_logging
+from app.core.queue import (
+    HEARTBEAT_SECONDS,
+    QUEUE_NAME,
+    every_seconds,
+    heartbeat,
+    redis_settings,
+)
+from app.core.sentry import init_sentry
+from app.jobs.auth_jobs import send_password_reset, send_two_factor_code
+from app.jobs.outbox_jobs import create_publisher, relay_events
+
+logger = create_logger("worker")
+
+
+async def on_startup(ctx: dict) -> None:
+    setup_logging()
+    # arq adds its own handler, and reports every run of every cron job.
+    arq_logger = logging.getLogger("arq")
+    arq_logger.handlers.clear()
+    arq_logger.setLevel(logging.WARNING)
+    init_sentry()
+    import_all_models()
+    init_database()
+    ctx["broker"] = create_publisher()
+    await ctx["broker"].start()
+    logger.info("worker_started")
+
+
+async def on_shutdown(ctx: dict) -> None:
+    await ctx["broker"].stop()
+    await close_connections()
+
+
+class WorkerSettings:
+    functions: ClassVar = [send_two_factor_code, send_password_reset]
+    cron_jobs: ClassVar = [
+        every_seconds(relay_events, 5),
+        every_seconds(heartbeat, HEARTBEAT_SECONDS),
+    ]
+    on_startup = on_startup
+    on_shutdown = on_shutdown
+    redis_settings = redis_settings()
+    queue_name = QUEUE_NAME
+    # Emails must not wait behind a full queue for long, nor block it for ever.
+    job_timeout = 60
+    max_tries = 5
+    keep_result = 0
