@@ -1,0 +1,9 @@
+# Everything is left out, except what the image needs. Never .env.
+*
+!app
+!alembic
+!alembic.ini
+!pyproject.toml
+!uv.lock
+!.python-version
+**/__pycache__
