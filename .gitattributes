@@ -1,2 +1,1 @@
-# Shell scripts run inside Linux containers, so they must keep LF line endings.
-*.sh text eol=lf
+* text=auto eol=lf
