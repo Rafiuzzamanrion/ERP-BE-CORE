@@ -1,29 +1,78 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [development, main]
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # The same ports and passwords as docker-compose.dev.yml, so .env.example fits.
+    services:
+      postgres:
+        image: postgres:19.0-alpine3.25
+        env:
+          POSTGRES_PASSWORD: postgres_dev
+        ports: ["5442:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8.12.2-alpine3.23
+        ports: ["6389:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      rabbitmq:
+        image: rabbitmq:4.4.2-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: erp
+          RABBITMQ_DEFAULT_PASS: erp_dev
+        ports: ["5682:5672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 10s --health-timeout 10s --health-retries 20
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
 
-      - name: Install dependencies
-        run: uv sync
+      - name: Install
+        run: uv sync --locked
 
       - name: Lint
-        run: uv run ruff check app/ tests/
+        run: uv run ruff check .
 
-      - name: Format check
-        run: uv run ruff format --check app/ tests/
+      - name: Format
+        run: uv run ruff format --check .
 
-      - name: Tests
-        run: uv run pytest tests/ -v
+      - name: Create roles and databases
+        run: sh docker/postgres/init.sh
         env:
-          JWT_SECRET: ci-test-secret
-          REDIS_URL: memory://
-          CLOUDINARY_CLOUD_NAME: test
-          CLOUDINARY_API_KEY: test
-          CLOUDINARY_API_SECRET: test
+          PGHOST: 127.0.0.1
+          PGPORT: 5442
+          PGPASSWORD: postgres_dev
+          POSTGRES_USER: postgres
+          ERP_OWNER_PASSWORD: erp_owner_dev
+          ERP_APP_PASSWORD: erp_app_dev
+
+      - name: Migrations, up, down and up again
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+        env:
+          ENV_FILE: .env.example
+
+      # Fails below the coverage in pyproject.toml.
+      - name: Tests
+        run: uv run pytest --cov

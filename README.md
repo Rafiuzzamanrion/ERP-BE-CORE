@@ -1,42 +1,37 @@
 # ERP-BE-CORE
 
-FastAPI backend for the ERP. It currently holds only the reusable core: there are no business modules and no database yet.
+Backend of ERP-SoftQare, a multi-tenant SaaS ERP. It holds the platform foundation: tenants, identity, roles, module access, audit, notifications, events and jobs.
 
 ## Setup
 
-You need Python 3.12+ and [uv](https://docs.astral.sh/uv/). Redis is optional: without it, rate limits are kept in memory.
+You need [uv](https://docs.astral.sh/uv/) and Docker Desktop.
 
 ```bash
 uv sync
-uv run uvicorn app.main:socket_app --port 5001 --reload
+cp .env.example .env
+uv run dev.py dev-up
+uv run dev.py migrate
+uv run dev.py seed
 ```
 
-- Health check: http://localhost:5001/api/v1/health
-- Swagger UI: http://localhost:5001/api-docs
+Then start each of these in its own window:
 
-With Docker, `docker compose up -d` starts Redis and the app on port 5000.
+```bash
+uv run dev.py api
+uv run dev.py worker
+uv run dev.py consumer
+```
+
+- API docs: http://localhost:8000/api-docs
+- Emails sent locally: http://localhost:8035
+- Local test accounts: `app/seeds/dev_accounts.py`
 
 ## Checks
 
 ```bash
-uv run ruff check .
-uv run ruff format --check .
-uv run pytest
+uv run dev.py check
 ```
 
-## Environment variables
+The tests use the Docker services and their own database.
 
-Copy `.env.example` to `.env`.
-
-| Variable | Default | Description |
-|---|---|---|
-| `PORT` | `5000` | Port used by `python -m app.main` |
-| `JWT_SECRET` | placeholder | JWT signing secret. Set your own |
-| `JWT_EXPIRES_IN` | `1d` | Token lifetime |
-| `CLOUDINARY_CLOUD_NAME` | empty | Cloudinary cloud name |
-| `CLOUDINARY_API_KEY` | empty | Cloudinary API key |
-| `CLOUDINARY_API_SECRET` | empty | Cloudinary API secret |
-| `CLIENT_URL` | `http://localhost:5173` | Allowed CORS origins, comma separated. Use `http://localhost:3000` for the local frontend |
-| `REDIS_URL` | `redis://localhost:6379` | Redis URL, or `memory://` to skip Redis |
-| `NODE_ENV` | `development` | Environment name |
-| `LOG_LEVEL` | `info` | Log level |
+See [CLAUDE.md](CLAUDE.md) for the layout and rules, and [.env.example](.env.example) for every setting.

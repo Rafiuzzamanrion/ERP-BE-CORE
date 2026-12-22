@@ -1,20 +1,105 @@
-import pytest_asyncio
+"""Tests run against the real PostgreSQL, Redis and RabbitMQ of docker-compose.dev.yml.
+
+Each test happens inside one database transaction that is rolled back at the end. What
+the app calls a commit is only a savepoint inside it.
+"""
+
+import asyncio
+import os
+
+# Before any import of the app, which reads its settings once.
+_DB = "127.0.0.1:5442/erp_test"
+os.environ |= {
+    "ENV_FILE": ".env.example",
+    "ENVIRONMENT": "test",
+    "DATABASE_URL": f"postgresql+asyncpg://erp_app:erp_app_dev@{_DB}",
+    "MIGRATION_DATABASE_URL": f"postgresql+asyncpg://erp_owner:erp_owner_dev@{_DB}",
+    "REDIS_URL": "redis://127.0.0.1:6389/15",
+    "EMAIL_PROVIDER": "console",
+    "BCRYPT_ROUNDS": "4",
+}
+
+import pytest
+from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
+from alembic import command
+from app.core.context import RequestContext, set_context
+from app.core.database import init_database, session_factory
+from app.core.lifespan import close_connections
+from app.core.redis import get_redis
+from app.integrations.email import EmailMessage
+from app.jobs.worker import WorkerSettings
+from app.main import app
+from app.seeds.run import seed
 
-# Must run before app.main is imported: the rate limiter picks its storage at
-# import time, and tests must not need a running Redis.
-settings.REDIS_URL = "memory://"
+
+@pytest.fixture(scope="session", autouse=True)
+async def database():
+    """Build the schema from the migrations, after taking down any old one."""
+    config = Config("alembic.ini")
+    await asyncio.to_thread(command.downgrade, config, "base")
+    await asyncio.to_thread(command.upgrade, config, "head")
+    engine = init_database()
+    async with session_factory() as session:
+        await seed(session)
+    yield engine
+    await close_connections()
 
 
-@pytest_asyncio.fixture
-async def client():
-    from app.main import app
+@pytest.fixture(autouse=True)
+async def isolation(database):
+    set_context(RequestContext(request_id="test"))
+    await get_redis().flushdb()
+    async with database.connect() as connection:
+        outer = await connection.begin()
+        session_factory.configure(
+            bind=connection, join_transaction_mode="create_savepoint"
+        )
+        yield
+        await outer.rollback()
+    session_factory.configure(bind=database)
 
-    # ASGITransport does not run the lifespan, so run it here: startup and
-    # shutdown are then covered by every test that uses the client.
-    async with app.router.lifespan_context(app):
-        transport = ASGITransport(app=app)
-        async with AsyncClient(transport=transport, base_url="http://test") as ac:
-            yield ac
+
+@pytest.fixture
+async def session(isolation) -> AsyncSession:
+    async with session_factory() as session:
+        yield session
+
+
+@pytest.fixture
+async def client(isolation) -> AsyncClient:
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+
+
+@pytest.fixture(autouse=True)
+def outbox(monkeypatch) -> list[EmailMessage]:
+    """Emails that would have been sent."""
+    sent: list[EmailMessage] = []
+
+    class Recorder:
+        async def send(self, message: EmailMessage) -> None:
+            sent.append(message)
+
+    monkeypatch.setattr(
+        "app.modules.notifications.services.email_service.get_email_sender", Recorder
+    )
+    return sent
+
+
+@pytest.fixture(autouse=True)
+def jobs(monkeypatch) -> list[str]:
+    """Run jobs at once instead of queueing them, and note their names."""
+    functions = {function.__name__: function for function in WorkerSettings.functions}
+    ran: list[str] = []
+
+    async def run_now(name: str, *args) -> None:
+        ran.append(name)
+        await functions[name]({}, *args)
+
+    for module in ("auth_service", "two_factor_service"):
+        monkeypatch.setattr(f"app.modules.auth.services.{module}.enqueue_job", run_now)
+    return ran

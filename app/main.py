@@ -1,79 +1,56 @@
-from contextlib import asynccontextmanager
-
 import socketio
-import uvicorn
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
-from slowapi.errors import RateLimitExceeded
+from fastapi import FastAPI
 
-from app.core.config import settings
-from app.core.exceptions import (
-    AppException,
-    app_exception_handler,
-    generic_exception_handler,
-    validation_exception_handler,
-)
-from app.core.http_status import HttpStatus
-from app.infrastructure.cloudinary import init_cloudinary
-from app.infrastructure.logging import LoggingMiddleware, create_logger, setup_logging
-from app.infrastructure.rate_limiter import limiter
-from app.router import router as api_router
-from app.schemas.response import ApiResponse
-from app.socketio import sio
-
-setup_logging()
-logger = create_logger("main")
+from app.api.v1.router import router as api_router
+from app.core.base_model import import_all_models
+from app.core.config import Environment, settings
+from app.core.database import session_factory
+from app.core.exception_handlers import register_exception_handlers
+from app.core.lifespan import lifespan
+from app.core.logger import setup_logging
+from app.core.middlewares import register_middlewares
+from app.core.middlewares.security_headers import DOCS_PATH
+from app.core.sentry import init_sentry
+from app.core.socket import SocketIdentity, register_socket_handlers, sio
+from app.modules.auth.services.access_service import AccessService
+from app.modules.health.routes.health_route import router as health_router
 
 
-async def _rate_limit_handler(request: Request, exc: RateLimitExceeded):
-    return ApiResponse.error(
-        "Too many requests. Please try again later.", HttpStatus.TOO_MANY_REQUESTS
-    )
+async def authenticate_socket(token: str) -> SocketIdentity:
+    """The same checks as for a request, so a suspended tenant gets no socket."""
+    async with session_factory() as session:
+        service = AccessService(session)
+        principal = await service.authenticate(token)
+        if principal.claims.tenant_id:
+            await service.enter_tenant(principal)
+        return SocketIdentity(
+            user_id=principal.user_id,
+            tenant_id=principal.claims.tenant_id,
+            expires_at=principal.claims.expires_at,
+        )
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
+def create_app() -> FastAPI:
     setup_logging()
-    init_cloudinary()
-    logger.info("server_started", port=settings.PORT, env=settings.NODE_ENV)
-    yield
-    logger.info("server_shutdown")
-
-
-app = FastAPI(
-    title="ERP API",
-    version="1.0.0",
-    docs_url="/api-docs",
-    openapi_url="/api-docs.json",
-    lifespan=lifespan,
-)
-
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.client_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-app.add_middleware(LoggingMiddleware)
-
-app.add_exception_handler(AppException, app_exception_handler)
-app.add_exception_handler(RequestValidationError, validation_exception_handler)
-app.add_exception_handler(Exception, generic_exception_handler)
-
-app.include_router(api_router, prefix="/api/v1")
-
-socket_app = socketio.ASGIApp(sio, app)
-
-
-if __name__ == "__main__":
-    uvicorn.run(
-        "app.main:socket_app",
-        host="0.0.0.0",
-        port=settings.PORT,
-        reload=settings.is_development,
+    init_sentry()
+    import_all_models()
+    show_docs = settings.ENVIRONMENT is not Environment.PRODUCTION
+    app = FastAPI(
+        title="ERP-SoftQare API",
+        version="0.1.0",
+        docs_url=DOCS_PATH if show_docs else None,
+        redoc_url=None,
+        openapi_url=f"{DOCS_PATH}.json" if show_docs else None,
+        lifespan=lifespan,
     )
+    register_middlewares(app)
+    register_exception_handlers(app)
+    app.include_router(health_router)
+    app.include_router(api_router)
+    return app
+
+
+app = create_app()
+register_socket_handlers(authenticate_socket)
+# What uvicorn serves: Socket.IO on /socket.io, and the API on everything else.
+socket_app = socketio.ASGIApp(sio, app)

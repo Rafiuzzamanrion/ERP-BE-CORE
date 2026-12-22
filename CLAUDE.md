@@ -1,32 +1,94 @@
 # ERP-BE-CORE
 
-FastAPI backend. Read the workspace `../CLAUDE.md` first.
+FastAPI backend of ERP-SoftQare. Read the workspace `../CLAUDE.md` first.
 
 ## Commands
 
-```bash
-uv sync
-uv run ruff check .
-uv run ruff format --check .
-uv run pytest
-```
+Run with `uv run dev.py <command>`. The last three are servers: give each its own window.
 
-## Run locally
-
-Start the server in its own terminal window, so it keeps running after the agent stops:
+| Command | Does |
+|---|---|
+| `dev-up` / `dev-down` | Start or stop the Docker services. Data is kept |
+| `migrate` | Bring the database up to date |
+| `seed` | Fill in system data and the local test accounts. Safe to repeat |
+| `check` | Lint, format check, and tests with coverage |
+| `api` | API on port 8000, with reload |
+| `worker` | Background jobs. Restart it after a change |
+| `consumer` | Events. Restart it after a change |
 
 ```powershell
-Start-Process powershell -WorkingDirectory . -ArgumentList '-NoExit','-Command','uv run uvicorn app.main:socket_app --host 127.0.0.1 --port 5001 --reload'
+Start-Process powershell -WorkingDirectory . -ArgumentList '-NoExit','-Command','uv run dev.py api'
 ```
 
-- Health check: http://localhost:5001/api/v1/health
-- Redis is optional: `docker compose up -d redis`
-- If `uv run` reports `uv trampoline failed to canonicalize script path`, the folder was moved. Run `uv sync --reinstall`.
+- To run the three servers in Docker instead: `docker compose -f docker-compose.dev.yml --profile app up -d --build`.
+- New migration: `uv run alembic revision --autogenerate --rev-id 0002 -m "what changes"`, then review it by hand.
+- The app reads `.env`. Set `ENV_FILE=.env.example` to use the example values.
+- If `uv run` says `failed to canonicalize script path`, the folder was moved: `uv sync --reinstall`.
+- If `uv sync` says `Access is denied`, a server is still running.
+
+## Layout
+
+```
+app/
+├── main.py            create_app(), and socket_app for uvicorn
+├── consumer.py        FastStream app
+├── api/v1/router.py   mounts every module's router
+├── core/              framework code, no business logic, never imports modules
+│   └── middlewares/
+├── integrations/      email, storage, payments, sms, ai: thin adapters behind Protocols
+├── modules/<module>/
+│   ├── routes/<entity>_route.py
+│   ├── schemas/<entity>_schema.py
+│   ├── models/<entity>_model.py
+│   ├── repositories/<entity>_repository.py
+│   ├── services/<entity>_service.py
+│   ├── dependencies/<entity>_dependency.py
+│   └── constants.py  exceptions.py  events.py  handlers.py   where needed
+├── jobs/              worker.py and one file per group of jobs
+├── seeds/             idempotent, never overwrite an admin's edits
+└── ops/               one-off commands, dry run unless --confirm
+alembic/versions/      one migration per change
+tests/                 factories/, unit/, integration/, test_module_boundaries.py
+```
+
+## Layers
+
+| Layer | Names | Does |
+|---|---|---|
+| Route | `router = APIRouter(prefix="/users", tags=["Users"])` | HTTP only: parse, call the service, wrap the response |
+| Schema | `<Entity>Create`, `Update`, `Public`, `ListQuery` | Pydantic. Inputs extend `InputModel`, which refuses unknown fields |
+| Model | `User(Base)`, `Membership(TenantMixin, Base)` | Tables |
+| Repository | `UserRepository(BaseRepository[User])` | Every query. Starts from `self.query()` |
+| Service | `UserService` | Rules, transactions, audit, events |
+| Dependency | `UserServiceDep` | Wiring |
 
 ## Rules
 
-- Reuse `app/core`, `app/infrastructure` and `app/schemas` before building anything new. Anything used twice becomes shared.
-- Return every response through `ApiResponse`. Raise `AppException` for expected errors.
-- Tests must pass without Redis or any other running service.
-- Never edit `.env`. Document new variables in `.env.example`.
+**Tenants**
+- A tenant-owned table uses `TenantMixin`. Its migration enables and forces RLS, adds the policy and grants rights, like `_isolate` and `GRANTS` in the first one.
+- Foreign keys between tenant tables include `tenant_id`.
+- Never connect as `erp_owner` outside Alembic.
+
+**Writing data**
+- Change data inside `async with transaction(session):`. Nested calls join the outer one.
+- Cache, sockets and jobs go through `on_commit`.
+- To raise an error and still keep a change, raise after the block.
+- Log every staff action with `AuditService`.
+
+**Access**
+- Protect routes with `require_permissions`, `require_module` or `require_platform_permission`. Check permissions, never role names.
+- For `own` and `team`, pass `tenant.scope(code)` to the service.
+
+**Modules**
+- Use another module's services, never its models, repositories or routes.
+- A new module adds its permissions to `rbac/constants.py`, its code to `MODULE_REGISTRY`, and `require_module` to its routes.
+
+**Events and jobs**
+- Arguments and payloads are ids, never secrets.
+- Handlers use `@with_retries`, `AckPolicy.REJECT_ON_ERROR` and `consume_once`.
+
+**General**
+- Money is whole poisha. Times are UTC. Raise an `AppException` with a stable `code`.
+- Tests need the Docker services. Coverage stays at 95% or more.
+- Never edit `.env`. Keep `.env.example` in step with `core/config.py`.
 - Never commit.
