@@ -8,13 +8,15 @@ import asyncio
 import os
 
 # Before any import of the app, which reads its settings once.
-_DB = "127.0.0.1:5442/erp_test"
+# Parts of the suite can run side by side, each with a database and Redis number of its own.
+_DB = "127.0.0.1:5442/" + os.environ.get("TEST_DB", "erp_test")
+_REDIS = os.environ.get("TEST_REDIS_DB", "15")
 os.environ |= {
     "ENV_FILE": ".env.example",
     "ENVIRONMENT": "test",
     "DATABASE_URL": f"postgresql+asyncpg://erp_app:erp_app_dev@{_DB}",
     "MIGRATION_DATABASE_URL": f"postgresql+asyncpg://erp_owner:erp_owner_dev@{_DB}",
-    "REDIS_URL": "redis://127.0.0.1:6389/15",
+    "REDIS_URL": f"redis://127.0.0.1:6389/{_REDIS}",
     "EMAIL_PROVIDER": "console",
     "BCRYPT_ROUNDS": "4",
 }

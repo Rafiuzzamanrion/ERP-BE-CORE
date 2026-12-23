@@ -70,7 +70,7 @@ class AuditLogService:
         return file
 
     async def _list(self, repository: Repository, query: AuditLogListQuery):
-        statement = repository.filtered(query, await self._actors(repository, query))
+        statement = repository.filtered(query, await self._people(repository, query))
         entries, total = await repository.page(statement, query)
         return await self._present(entries), total
 
@@ -78,7 +78,7 @@ class AuditLogService:
         self, repository: Repository, filters: AuditLogFilter, viewer_id: UUID
     ) -> IO[bytes]:
         statement = repository.filtered(
-            filters, await self._actors(repository, filters)
+            filters, await self._people(repository, filters)
         )
         entries = await repository.all(statement.limit(EXPORT_LIMIT + 1))
         if len(entries) > EXPORT_LIMIT:
@@ -98,6 +98,7 @@ class AuditLogService:
                 log.action,
                 log.entity_type,
                 str(log.entity_id or ""),
+                log.entity_email,
                 _describe(log.changes),
                 log.ip,
                 *([log.tenant_name] if is_platform else []),
@@ -111,6 +112,7 @@ class AuditLogService:
             "Action": 28,
             "Type": 14,
             "Record": 38,
+            "Account": 30,
             "Changes": 60,
             "IP address": 18,
             **({"Company": 30} if is_platform else {}),
@@ -123,21 +125,26 @@ class AuditLogService:
             log.tenant_name = names.get(log.tenant_id)
         return logs
 
-    async def _actors(
+    async def _people(
         self, repository: Repository, filters: AuditLogFilter
     ) -> set[UUID] | None:
         if not filters.search:
             return None
         return await self.users.ids_matching(
-            await repository.actor_ids(), filters.search
+            await repository.people_ids(), filters.search
         )
 
     async def _present(self, entries: list) -> list[AuditLogPublic]:
-        people = await self.users.get_many({entry.actor_id for entry in entries})
+        people = await self.users.get_many(
+            {entry.actor_id for entry in entries}
+            | {entry.entity_id for entry in entries if entry.entity_type == "user"}
+        )
         result = []
         for entry in entries:
             log = AuditLogPublic.model_validate(entry)
             if person := people.get(entry.actor_id):
                 log.actor_name, log.actor_email = person.name, person.email
+            if account := people.get(entry.entity_id):
+                log.entity_name, log.entity_email = account.name, account.email
             result.append(log)
         return result

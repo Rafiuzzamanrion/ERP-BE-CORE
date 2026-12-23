@@ -42,6 +42,10 @@ def every_seconds(job, seconds: int) -> CronJob:
     return cron(job, second=set(range(0, 60, seconds)), run_at_startup=True)
 
 
+def every_minutes(job, minutes: int) -> CronJob:
+    return cron(job, minute=set(range(0, 60, minutes)))
+
+
 def every_night(job, minute: int) -> CronJob:
     """At 2 in the night, in the time zone of the worker."""
     return cron(job, hour=2, minute=minute, timeout=NIGHTLY_TIMEOUT)

@@ -11,6 +11,7 @@ from app.core.tenancy import current_tenant_id
 from app.core.text import slugify
 from app.modules.audit.services.audit_service import AuditService
 from app.modules.rbac.constants import (
+    OWNER_ONLY,
     PERMISSIONS,
     PLATFORM_ROLE_PERMISSIONS,
     ROLE_TEMPLATES,
@@ -18,6 +19,7 @@ from app.modules.rbac.constants import (
 )
 from app.modules.rbac.exceptions import (
     GrantExceedsOwnError,
+    OwnerOnlyPermissionError,
     RoleInUseError,
     RoleNameTakenError,
     RoleNotFoundError,
@@ -90,6 +92,9 @@ class RbacService:
     def platform_permissions(role: PlatformRole | None) -> frozenset[str]:
         return PLATFORM_ROLE_PERMISSIONS[role] if role else frozenset()
 
+    async def platform_owner_ids(self) -> set[UUID]:
+        return set(await self.staff.roles_by_user(PlatformRole.OWNER))
+
     async def set_platform_role(self, user_id: UUID, role: PlatformRole) -> None:
         async with transaction(self.session):
             staff = await self.staff.get_by_user(user_id)
@@ -151,8 +156,13 @@ class RbacService:
         role.member_count = len(await self.assignments.members_with(role_id))
         return role
 
+    async def custom_owner_roles(self) -> list[Role]:
+        """Custom roles from before the rule that hold what only the owner may have."""
+        return await self.roles.custom_with(OWNER_ONLY)
+
     async def create_role(self, data: RoleCreate, actor: Access) -> Role:
         async with transaction(self.session):
+            self._check_not_owner_only(data.permissions)
             self._check_can_grant(actor, data.permissions)
             await self._check_name(data.name)
             # The prefix keeps custom codes apart from the codes of system roles.
@@ -185,6 +195,7 @@ class RbacService:
                 if (value := getattr(data, name)) is not None:
                     setattr(role, name, value)
             if data.permissions is not None:
+                self._check_not_owner_only(data.permissions)
                 self._check_can_grant(actor, data.permissions)
                 self._set_grants(role, data.permissions)
             await self.session.flush()
@@ -225,13 +236,18 @@ class RbacService:
     async def set_roles(
         self, membership_id: UUID, role_ids: list[UUID], actor: Access
     ) -> None:
-        """Replace a member's roles. The actor must cover every role that changes."""
+        """Replace a member's roles. The actor must cover every role that changes.
+
+        Nobody becomes an owner this way: that would be for good (ADR-020).
+        """
         async with transaction(self.session):
             wanted = {role.id: role for role in await self.roles.get_many(role_ids)}
             if len(wanted) != len(set(role_ids)):
                 raise RoleNotFoundError
             held = (await self.roles_of([membership_id]))[membership_id]
             current = {role.id: role for role in held}
+            for role_id in wanted.keys() - current.keys():
+                self._check_not_owner_only(wanted[role_id].permissions)
             for role_id in wanted.keys() ^ current.keys():
                 role = wanted.get(role_id) or current[role_id]
                 self._check_can_grant(actor, role.permissions)
@@ -261,6 +277,11 @@ class RbacService:
     def _invalidate(self) -> None:
         key = _version_key(current_tenant_id(self.session))
         on_commit(self.session, lambda: bump_version(key))
+
+    @staticmethod
+    def _check_not_owner_only(permissions: dict[str, Scope]) -> None:
+        if OWNER_ONLY & permissions.keys():
+            raise OwnerOnlyPermissionError
 
     @staticmethod
     def _check_can_grant(actor: Access, permissions: dict[str, Scope]) -> None:

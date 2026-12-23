@@ -143,7 +143,7 @@ async def list_sessions(
 async def end_session(
     session_id: UUID, service: SessionServiceDep, user: CurrentUser
 ) -> ApiResponse[None]:
-    await service.end_one(user.user_id, session_id)
+    await service.end_one(user, session_id)
     return ApiResponse(message="Session ended", data=None)
 
 

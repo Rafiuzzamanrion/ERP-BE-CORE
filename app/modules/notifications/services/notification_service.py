@@ -6,9 +6,13 @@ from app.core.database import on_commit, transaction
 from app.core.exceptions import NotFoundError
 from app.core.socket import emit_to_user
 from app.core.timezone import utcnow
-from app.modules.notifications.models.notification_model import Notification
+from app.modules.notifications.models.notification_model import (
+    Notification,
+    PlatformNotification,
+)
 from app.modules.notifications.repositories.notification_repository import (
     NotificationRepository,
+    PlatformNotificationRepository,
 )
 from app.modules.notifications.schemas.notification_schema import (
     NotificationListQuery,
@@ -19,9 +23,13 @@ from app.modules.notifications.schemas.notification_schema import (
 class NotificationService:
     """In-app notifications of the current tenant."""
 
+    repository: type[NotificationRepository | PlatformNotificationRepository] = (
+        NotificationRepository
+    )
+
     def __init__(self, session: AsyncSession):
         self.session = session
-        self.notifications = NotificationRepository(session)
+        self.notifications = self.repository(session)
 
     async def notify(
         self,
@@ -31,10 +39,10 @@ class NotificationService:
         title: str,
         body: str = "",
         data: dict | None = None,
-    ) -> Notification:
+    ) -> Notification | PlatformNotification:
         async with transaction(self.session):
             notification = await self.notifications.add(
-                Notification(
+                self.notifications.model(
                     user_id=user_id, type=type, title=title, body=body, data=data or {}
                 )
             )
@@ -49,16 +57,18 @@ class NotificationService:
 
     async def list_for(
         self, user_id: UUID, query: NotificationListQuery
-    ) -> tuple[list[Notification], int]:
+    ) -> tuple[list[Notification | PlatformNotification], int]:
         statement = self.notifications.for_user(user_id, unread_only=query.unread_only)
         return await self.notifications.page(
-            statement.order_by(Notification.id.desc()), query
+            statement.order_by(self.notifications.model.id.desc()), query
         )
 
     async def count_unread(self, user_id: UUID) -> int:
         return await self.notifications.count_unread(user_id)
 
-    async def mark_read(self, notification_id: UUID, user_id: UUID) -> Notification:
+    async def mark_read(
+        self, notification_id: UUID, user_id: UUID
+    ) -> Notification | PlatformNotification:
         async with transaction(self.session):
             notification = await self.notifications.get(notification_id)
             if notification is None or notification.user_id != user_id:
@@ -69,3 +79,9 @@ class NotificationService:
     async def mark_all_read(self, user_id: UUID) -> None:
         async with transaction(self.session):
             await self.notifications.mark_all_read(user_id)
+
+
+class PlatformNotificationService(NotificationService):
+    """In-app notifications of platform staff."""
+
+    repository = PlatformNotificationRepository

@@ -82,8 +82,10 @@ async def test_create_platform_owner(session, outbox):
     assert message.startswith("Would create")
     assert await session.scalar(text("SELECT count(*) FROM users")) == 0
 
-    await run(session, email, "Boss", confirm=True)
+    # The name can be left out, and changed later under "My account".
+    await run(session, email, None, confirm=True)
     assert outbox[0].to == email
+    assert await session.scalar(text("SELECT name FROM users")) == "boss"
 
     existing = await create_user()
     message = await run(session, existing.email, "X", confirm=False)

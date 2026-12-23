@@ -33,6 +33,7 @@ class PermissionPublic(BaseModel):
     module: str
     description: str
     scopes: list[Scope]
+    owner_only: bool
 
 
 class RoleCreate(InputModel):

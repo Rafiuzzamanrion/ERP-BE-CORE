@@ -19,6 +19,8 @@ class PermissionDef:
     code: str  # module.resource.action
     description: str
     scopes: tuple[Scope, ...] = (Scope.ALL,)
+    # Only for the system role of the owner: no custom role, no assignment (ADR-020).
+    owner_only: bool = False
 
     @property
     def module(self) -> str:

@@ -8,16 +8,25 @@ from app.core.base_model import Base
 from app.core.tenancy import TenantMixin
 
 
-class Notification(TenantMixin, Base):
-    __tablename__ = "notifications"
-    __table_args__ = (Index("ix_notifications_inbox", "tenant_id", "user_id", "id"),)
-
+class _Message:
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     type: Mapped[str] = mapped_column(String(80))
     title: Mapped[str] = mapped_column(String(255))
     body: Mapped[str] = mapped_column(Text, default="")
     data: Mapped[dict]
     read_at: Mapped[datetime | None]
+
+
+class Notification(_Message, TenantMixin, Base):
+    __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_inbox", "tenant_id", "user_id", "id"),)
+
+
+class PlatformNotification(_Message, Base):
+    """For platform staff, who work for no company."""
+
+    __tablename__ = "platform_notifications"
+    __table_args__ = (Index("ix_platform_notifications_inbox", "user_id", "id"),)
 
 
 class EmailTemplate(Base):

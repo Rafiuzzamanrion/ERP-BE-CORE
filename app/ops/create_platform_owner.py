@@ -1,6 +1,6 @@
 """Make the first platform owner on a new server.
 
-    uv run python -m app.ops.create_platform_owner --email a@b.com --name "A B" --confirm
+    uv run python -m app.ops.create_platform_owner --email a@b.com --confirm
 
 Without --confirm it only says what it would do. A new account has no password: the
 person sets one through "forgot password", so none is typed or shown here.
@@ -22,7 +22,9 @@ from app.modules.rbac.services.rbac_service import RbacService
 from app.modules.users.services.user_service import UserService
 
 
-async def run(session: AsyncSession, email: str, name: str, *, confirm: bool) -> str:
+async def run(
+    session: AsyncSession, email: str, name: str | None, *, confirm: bool
+) -> str:
     users = UserService(session)
     user = await users.find_by_email(email)
     if not confirm:
@@ -31,7 +33,11 @@ async def run(session: AsyncSession, email: str, name: str, *, confirm: bool) ->
     async with transaction(session):
         if user is None:
             # A random password that nobody knows, replaced through the emailed link.
-            user = await users.create(email=email, name=name, password=new_token())
+            user = await users.create(
+                email=email,
+                name=name or email.partition("@")[0],
+                password=new_token(),
+            )
         await RbacService(session).set_platform_role(user.id, PlatformRole.OWNER)
     await AuthService(session).forgot_password(email)
     return f"{email} is now a platform owner. A link to set the password is on its way."
@@ -40,7 +46,7 @@ async def run(session: AsyncSession, email: str, name: str, *, confirm: bool) ->
 async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--email", required=True, type=normalize_email)
-    parser.add_argument("--name", required=True)
+    parser.add_argument("--name", help="Default: the first part of the address")
     parser.add_argument("--confirm", action="store_true")
     args = parser.parse_args()
     import_all_models()

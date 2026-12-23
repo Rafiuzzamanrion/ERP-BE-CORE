@@ -3,6 +3,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import on_commit, transaction
+from app.core.exceptions import AppException, RateLimitedError
 from app.core.queue import enqueue_job
 from app.core.rate_limiter import hit
 from app.core.security import codes_match, hash_code, new_code
@@ -21,6 +22,10 @@ from app.modules.auth.exceptions import (
 )
 from app.modules.auth.models.auth_model import TwoFactorChallenge
 from app.modules.auth.repositories.auth_repository import TwoFactorChallengeRepository
+from app.modules.auth.services.sign_in_log_service import (
+    SignInEvent,
+    SignInLogService,
+)
 from app.modules.notifications.services.email_service import EmailService
 from app.modules.rbac.services.rbac_service import RbacService
 from app.modules.users.constants import MembershipStatus
@@ -38,6 +43,7 @@ class TwoFactorService:
         self.members = MembershipService(session)
         self.rbac = RbacService(session)
         self.email = EmailService(session)
+        self.log = SignInLogService(session)
 
     async def is_required(self, user_id: UUID) -> bool:
         """For platform staff, and for any role marked as needing it, in any tenant."""
@@ -92,18 +98,31 @@ class TwoFactorService:
                 raise CodeExpiredError
             if challenge.closed_at:
                 raise CodeLockedError
+            error = await self._check(challenge, code)
+        # Outside the block, or the error would undo what was counted.
+        if error is None:
+            return challenge.user_id
+        is_wrong = isinstance(error, InvalidCodeError)
+        event = SignInEvent.CODE_FAILURE if is_wrong else SignInEvent.CODE_LOCKOUT
+        await self.log.record_failure(event, challenge.user_id)
+        raise error
+
+    async def _check(
+        self, challenge: TwoFactorChallenge, code: str
+    ) -> AppException | None:
+        try:
             # Across challenges, or a new sign-in would give five fresh guesses.
             await hit(f"2fa:{challenge.user_id}", *CODE_LIMIT)
-            correct = challenge.code_hash is not None and codes_match(
-                code, challenge.id, challenge.code_hash
-            )
-            if not correct:
-                challenge.attempts += 1
-            if correct or challenge.attempts >= CODE_MAX_ATTEMPTS:
-                challenge.closed_at = utcnow()
-        if not correct:
-            raise CodeLockedError if challenge.closed_at else InvalidCodeError
-        return challenge.user_id
+        except RateLimitedError as exc:
+            return exc
+        if challenge.code_hash and codes_match(code, challenge.id, challenge.code_hash):
+            challenge.closed_at = utcnow()
+            return None
+        challenge.attempts += 1
+        if challenge.attempts < CODE_MAX_ATTEMPTS:
+            return InvalidCodeError()
+        challenge.closed_at = utcnow()
+        return CodeLockedError()
 
     def _send_later(self, challenge_id: UUID) -> None:
         on_commit(self.session, lambda: enqueue_job(SEND_CODE_JOB, str(challenge_id)))

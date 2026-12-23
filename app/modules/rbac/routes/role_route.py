@@ -36,6 +36,7 @@ async def list_permissions(
                 module=permission.module,
                 description=permission.description,
                 scopes=list(permission.scopes),
+                owner_only=permission.owner_only,
             )
             for permission in PERMISSIONS.values()
             if permission.module not in hidden

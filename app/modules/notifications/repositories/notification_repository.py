@@ -4,21 +4,19 @@ from sqlalchemy import Select, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.base_repository import BaseRepository
-from app.core.tenancy import current_tenant_id
 from app.core.timezone import utcnow
 from app.modules.notifications.models.notification_model import (
     EmailTemplate,
     Notification,
+    PlatformNotification,
 )
 
 
-class NotificationRepository(BaseRepository[Notification]):
-    model = Notification
-
+class _InboxRepository[N: (Notification, PlatformNotification)](BaseRepository[N]):
     def for_user(self, user_id: UUID, *, unread_only: bool) -> Select:
-        statement = self.query().where(Notification.user_id == user_id)
+        statement = self.query().where(self.model.user_id == user_id)
         if unread_only:
-            statement = statement.where(Notification.read_at.is_(None))
+            statement = statement.where(self.model.read_at.is_(None))
         return statement
 
     async def count_unread(self, user_id: UUID) -> int:
@@ -31,15 +29,20 @@ class NotificationRepository(BaseRepository[Notification]):
         )
 
     async def mark_all_read(self, user_id: UUID) -> None:
+        unread = self.for_user(user_id, unread_only=True)
         await self.session.execute(
-            update(Notification)
-            .where(
-                Notification.tenant_id == current_tenant_id(self.session),
-                Notification.user_id == user_id,
-                Notification.read_at.is_(None),
-            )
+            update(self.model)
+            .where(self.model.id.in_(unread.with_only_columns(self.model.id)))
             .values(read_at=utcnow())
         )
+
+
+class NotificationRepository(_InboxRepository[Notification]):
+    model = Notification
+
+
+class PlatformNotificationRepository(_InboxRepository[PlatformNotification]):
+    model = PlatformNotification
 
 
 class EmailTemplateRepository(BaseRepository[EmailTemplate]):

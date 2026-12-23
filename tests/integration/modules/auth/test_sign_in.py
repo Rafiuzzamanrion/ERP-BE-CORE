@@ -69,7 +69,7 @@ async def test_register_then_verify_gives_an_owner_with_a_trial(
     assert set(consents) == {"terms", "privacy"}
     await set_tenant(session, profile["tenant_id"])
     actions = await session.scalars(text("SELECT action FROM audit_logs"))
-    assert list(actions) == ["tenants.tenant.register"]
+    assert list(actions) == ["tenants.tenant.register", "auth.login.success"]
 
 
 @pytest.mark.parametrize(

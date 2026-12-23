@@ -10,7 +10,9 @@ TENANT_MANAGE = "tenants.tenant.manage"
 PERMISSIONS = [
     PermissionDef(TENANT_READ, "See the company's details and modules"),
     PermissionDef(TENANT_UPDATE, "Change the company's name, logo and time zone"),
-    PermissionDef(TENANT_MANAGE, "Manage the company and its subscription"),
+    PermissionDef(
+        TENANT_MANAGE, "Manage the company and its subscription", owner_only=True
+    ),
 ]
 
 # Every module that can be sold. A module is usable once a tenant is granted it.

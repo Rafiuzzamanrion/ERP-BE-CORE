@@ -101,12 +101,17 @@ async def test_unknown_permissions_and_scopes_are_refused(client, owner, permiss
 
 
 async def test_nobody_can_make_a_role_stronger_than_themselves(client, owner):
-    admin = await create_member(owner.tenant_id, "tenant_admin")
-    strong = {"name": "Boss", "permissions": {"tenants.tenant.manage": "all"}}
-    response = await call(client, admin, "POST", **strong)
+    weak = {
+        "name": "Clerk",
+        "permissions": {"rbac.role.read": "all", "rbac.role.manage": "all"},
+    }
+    assert (await call(client, owner, "POST", **weak)).is_success
+    clerk = await create_member(owner.tenant_id, "custom-clerk")
+    strong = {"name": "Boss", "permissions": {"audit.log.read": "all"}}
+    response = await call(client, clerk, "POST", **strong)
     assert response.json()["code"] == "GRANT_EXCEEDS_OWN"
     role = (await call(client, owner, "POST", **strong)).json()["data"]
-    response = await call(client, admin, "PATCH", f"/{role['id']}", name="x")
+    response = await call(client, clerk, "PATCH", f"/{role['id']}", name="x")
     assert response.json()["code"] == "GRANT_EXCEEDS_OWN"
 
 

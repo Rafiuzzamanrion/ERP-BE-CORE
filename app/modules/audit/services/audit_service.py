@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import get_context
+from app.core.tenancy import set_tenant
 from app.modules.audit.constants import SECRET_WORDS
 from app.modules.audit.models.audit_log_model import AuditLog, PlatformAuditLog
 from app.modules.audit.repositories.audit_log_repository import (
@@ -48,6 +49,7 @@ def build_diff(before: dict | None, after: dict | None) -> dict:
 
 class AuditService:
     def __init__(self, session: AsyncSession):
+        self.session = session
         self.logs = AuditLogRepository(session)
         self.platform_logs = PlatformAuditLogRepository(session)
 
@@ -82,6 +84,25 @@ class AuditService:
                 tenant_id=tenant_id,
             )
         )
+
+    async def record_for(
+        self,
+        tenant_id: UUID | None,
+        action: str,
+        entity_type: str,
+        entity_id: UUID | None,
+        *,
+        after: dict | None = None,
+    ) -> None:
+        """For what people do to their own account, inside a company or not.
+
+        Leaves the session in that tenant.
+        """
+        if tenant_id is None:
+            await self.record_platform(action, entity_type, entity_id, after=after)
+        else:
+            await set_tenant(self.session, tenant_id)
+            await self.record(action, entity_type, entity_id, after=after)
 
     @staticmethod
     def _entry(action, entity_type, entity_id, before, after) -> dict:

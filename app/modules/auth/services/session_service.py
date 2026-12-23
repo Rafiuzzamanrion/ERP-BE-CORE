@@ -18,7 +18,15 @@ from app.modules.auth.exceptions import (
 )
 from app.modules.auth.models.auth_model import RefreshToken
 from app.modules.auth.repositories.auth_repository import RefreshTokenRepository
-from app.modules.auth.schemas.auth_schema import SessionPublic, TokenPair
+from app.modules.auth.schemas.auth_schema import (
+    Principal,
+    SessionPublic,
+    TokenPair,
+)
+from app.modules.auth.services.sign_in_log_service import (
+    SignInEvent,
+    SignInLogService,
+)
 from app.modules.rbac.services.rbac_service import RbacService
 from app.modules.users.constants import MembershipStatus
 from app.modules.users.services.membership_service import MembershipService
@@ -59,13 +67,21 @@ class SessionService:
         self.users = UserService(session)
         self.members = MembershipService(session)
         self.rbac = RbacService(session)
+        self.log = SignInLogService(session)
 
     async def start(
-        self, user_id: UUID, tenant_id: UUID | None, *, two_factor: bool
+        self,
+        user_id: UUID,
+        tenant_id: UUID | None,
+        *,
+        two_factor: bool,
+        session_id: UUID | None = None,
     ) -> TokenPair:
         async with transaction(self.session):
             await self.users.mark_login(user_id)
-            return await self._issue(user_id, tenant_id, uuid7(), two_factor=two_factor)
+            return await self._issue(
+                user_id, tenant_id, session_id or uuid7(), two_factor=two_factor
+            )
 
     async def refresh(self, raw_token: str) -> TokenPair:
         return await self._rotate(raw_token)
@@ -84,8 +100,15 @@ class SessionService:
     async def end(self, raw_token: str) -> None:
         async with transaction(self.session):
             token = await self.tokens.lock_by_hash(hash_token(raw_token))
-            if token is not None:
-                await self._end_session(token.session_id)
+            if token is None:
+                return
+            was_open = token.revoked_at is None
+            await self._end_session(token.session_id)
+            if was_open:
+                get_context().actor_id = token.user_id
+                await self.log.record(
+                    SignInEvent.LOGOUT, token.user_id, token.tenant_id
+                )
 
     async def end_all(self, user_id: UUID) -> None:
         """Access tokens die too, because the caller also raises `token_version`."""
@@ -112,12 +135,13 @@ class SessionService:
         ]
         return sorted(sessions, key=lambda session: not session.current)
 
-    async def end_one(self, user_id: UUID, session_id: UUID) -> None:
+    async def end_one(self, principal: Principal, session_id: UUID) -> None:
         async with transaction(self.session):
-            tokens = await self.tokens.list_open(user_id)
+            tokens = await self.tokens.list_open(principal.user_id)
             if session_id not in {token.session_id for token in tokens}:
                 raise SessionNotFoundError
             await self._end_session(session_id)
+            await self.log.record_session_end(session_id, principal.claims.tenant_id)
 
     async def _rotate(
         self,
@@ -136,6 +160,12 @@ class SessionService:
             reused = token.used_at is not None
             if reused:
                 await self._end_session(token.session_id)
+                await self.log.record(
+                    SignInEvent.TOKEN_REUSE,
+                    token.user_id,
+                    token.tenant_id,
+                    session=token.session_id,
+                )
             elif token.revoked_at or user is None or not user.is_active:
                 raise InvalidRefreshTokenError
             else:
@@ -146,6 +176,8 @@ class SessionService:
                     token.session_id,
                     two_factor=token.two_factor,
                 )
+                if tenant_id and tenant_id != token.tenant_id:
+                    await self.log.record(SignInEvent.TENANT_SWITCH, user.id, tenant_id)
         # Outside the block, or the error would undo the revocation.
         if reused:
             raise RefreshTokenReusedError

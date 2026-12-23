@@ -3,6 +3,7 @@ from uuid import uuid4
 import pytest
 
 from app.core.tenancy import set_tenant
+from app.modules.rbac.constants import ROLE_ASSIGN
 from app.modules.rbac.exceptions import RoleNotFoundError
 from app.modules.users.exceptions import MembershipStatusError, UserNotFoundError
 from app.modules.users.services.membership_service import MembershipService
@@ -172,12 +173,14 @@ async def test_role_changes_work_at_once(client, owner, employee):
 
 
 async def test_nobody_can_give_more_than_they_have(client, owner, employee):
-    admin = await create_member(owner.tenant_id, "tenant_admin")
+    body = {"name": "Clerk", "permissions": {ROLE_ASSIGN: "all"}}
+    await client.post("/api/v1/roles", json=body, headers=owner.headers)
+    clerk = await create_member(owner.tenant_id, "custom-clerk")
     roles = await roles_by_code(client, owner)
     path = f"/{employee.membership_id}/roles"
-    response = await call(client, admin, "PUT", path, role_ids=[roles["tenant_owner"]])
+    response = await call(client, clerk, "PUT", path, role_ids=[roles["tenant_admin"]])
     assert response.json()["code"] == "GRANT_EXCEEDS_OWN"
-    response = await call(client, admin, "PUT", path, role_ids=[str(uuid4())])
+    response = await call(client, clerk, "PUT", path, role_ids=[str(uuid4())])
     assert response.json()["code"] == "ROLE_NOT_FOUND"
 
 

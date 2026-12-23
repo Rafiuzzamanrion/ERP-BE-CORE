@@ -50,6 +50,16 @@ class RoleRepository(BaseRepository[Role]):
     async def get_many(self, role_ids: Iterable[UUID]) -> list[Role]:
         return await self.all(self.query().where(Role.id.in_(list(role_ids))))
 
+    async def custom_with(self, codes: Iterable[str]) -> list[Role]:
+        return await self.all(
+            self.query()
+            .where(
+                Role.is_system.is_(False),
+                Role.grants.any(RolePermission.permission_code.in_(list(codes))),
+            )
+            .order_by(Role.name)
+        )
+
 
 class MembershipRoleRepository(BaseRepository[MembershipRole]):
     model = MembershipRole

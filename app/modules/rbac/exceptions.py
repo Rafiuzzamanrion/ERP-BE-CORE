@@ -26,6 +26,11 @@ class GrantExceedsOwnError(ForbiddenError):
     message = "You cannot give permissions that you do not have"
 
 
+class OwnerOnlyPermissionError(ForbiddenError):
+    code = "OWNER_ONLY_PERMISSION"
+    message = "Only the owner of the company can have this permission"
+
+
 class StaffNotFoundError(NotFoundError):
     code = "STAFF_NOT_FOUND"
     message = "This person has no platform role"

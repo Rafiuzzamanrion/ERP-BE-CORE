@@ -3,7 +3,7 @@ from enum import StrEnum
 from app.core.permissions import PermissionDef, RoleTemplate, Scope
 from app.modules.audit.constants import PERMISSIONS as AUDIT_PERMISSIONS
 from app.modules.tenants.constants import PERMISSIONS as TENANT_PERMISSIONS
-from app.modules.tenants.constants import TENANT_MANAGE, TENANT_READ
+from app.modules.tenants.constants import TENANT_READ
 from app.modules.users.constants import PERMISSIONS as USER_PERMISSIONS
 from app.modules.users.constants import USER_INVITE, USER_READ
 
@@ -24,6 +24,7 @@ PERMISSIONS: dict[str, PermissionDef] = {
 }
 
 EVERYTHING = dict.fromkeys(PERMISSIONS, Scope.ALL)
+OWNER_ONLY = frozenset(code for code, p in PERMISSIONS.items() if p.owner_only)
 
 OWNER_ROLE = "tenant_owner"
 
@@ -33,7 +34,7 @@ ROLE_TEMPLATES = [
     RoleTemplate(
         "tenant_admin",
         "Administrator",
-        {code: scope for code, scope in EVERYTHING.items() if code != TENANT_MANAGE},
+        {code: scope for code, scope in EVERYTHING.items() if code not in OWNER_ONLY},
         requires_two_factor=True,
     ),
     RoleTemplate(

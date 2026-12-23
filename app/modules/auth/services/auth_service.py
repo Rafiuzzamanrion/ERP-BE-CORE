@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,19 +34,21 @@ from app.modules.auth.schemas.auth_schema import (
     Principal,
     RegisterInput,
     SignInResult,
-    TenantOption,
     TokenPair,
     TwoFactorVerify,
 )
 from app.modules.auth.services.link_service import LinkService
 from app.modules.auth.services.session_service import SessionService
+from app.modules.auth.services.sign_in_log_service import (
+    SignInEvent,
+    SignInLogService,
+)
 from app.modules.auth.services.two_factor_service import TwoFactorService
 from app.modules.notifications.services.email_service import EmailService
 from app.modules.rbac.constants import OWNER_ROLE
 from app.modules.rbac.services.rbac_service import RbacService
-from app.modules.tenants.constants import TRIAL_PLAN, TenantStatus
+from app.modules.tenants.constants import TRIAL_PLAN
 from app.modules.tenants.services.tenant_service import TenantService
-from app.modules.users.constants import MembershipStatus
 from app.modules.users.schemas.user_schema import ProfilePublic
 from app.modules.users.services.membership_service import MembershipService
 from app.modules.users.services.user_service import UserService
@@ -72,6 +74,7 @@ class AuthService:
         self.email = EmailService(session)
         self.consents = ConsentRecordRepository(session)
         self.audit = AuditService(session)
+        self.log = SignInLogService(session)
 
     # --- Signing in ----------------------------------------------------------------
 
@@ -106,6 +109,16 @@ class AuthService:
             data.password, user.password_hash if user else None
         )
         if user is None or not valid or not user.is_active:
+            reason = (
+                "unknown_account"
+                if user is None
+                else "disabled_account"
+                if valid
+                else "wrong_password"
+            )
+            await self.log.record_failure(
+                SignInEvent.FAILURE, user.id if user else None, reason=reason
+            )
             raise InvalidCredentialsError
         # An unproven address also needs the code: it may belong to someone else.
         if user.email_verified_at is None or await self.two_factor.is_required(user.id):
@@ -114,12 +127,15 @@ class AuthService:
 
     async def verify_two_factor(self, data: TwoFactorVerify) -> TokenPair:
         user_id = await self.two_factor.verify(data.challenge_id, data.code)
+        user = await self.users.get(user_id)
+        if not user.is_active:
+            await self.log.record_failure(
+                SignInEvent.FAILURE, user_id, reason="disabled_account"
+            )
+            raise InvalidCredentialsError
         async with transaction(self.session):
             await self.users.mark_email_verified(user_id)
-            user = await self.users.get(user_id)
-            if not user.is_active:
-                raise InvalidCredentialsError
-            return await self._start_session(user.id, two_factor=True)
+            return await self._start_session(user_id, two_factor=True)
 
     # --- Passwords and invitations ---------------------------------------------------
 
@@ -158,12 +174,9 @@ class AuthService:
         async with transaction(self.session):
             await self.users.set_password(user.id, data.new_password)
             await self.sessions.end_others(user.id, keep=principal.claims.session_id)
-            entry = ("auth.password.change", "user", user.id)
-            if tenant_id := principal.claims.tenant_id:
-                await set_tenant(self.session, tenant_id)
-                await self.audit.record(*entry)
-            else:
-                await self.audit.record_platform(*entry)
+            await self.audit.record_for(
+                principal.claims.tenant_id, "auth.password.change", "user", user.id
+            )
 
     async def accept_invite(self, data: InviteAccept) -> None:
         async with transaction(self.session):
@@ -190,7 +203,7 @@ class AuthService:
         user = await self.users.get(principal.user_id)
         # Before entering the tenant, because it looks into every tenant.
         two_factor_required = await self.two_factor.is_required(user.id)
-        tenants = await self._tenants_of(user.id)
+        tenants = await self.log.tenants_of(user.id)
         tenant_id = principal.claims.tenant_id
         permissions, modules = {}, []
         if any(t.id == tenant_id and not t.suspended for t in tenants):
@@ -220,29 +233,17 @@ class AuthService:
         )
 
     async def _start_session(self, user_id: UUID, *, two_factor: bool) -> TokenPair:
-        tenants = await self._tenants_of(user_id)
-        # Prefer one that works. A suspended one is still chosen if it is the only one,
-        # so that the person is told why they cannot continue.
-        tenants.sort(key=lambda tenant: tenant.suspended)
-        return await self.sessions.start(
-            user_id, tenants[0].id if tenants else None, two_factor=two_factor
-        )
-
-    async def _tenants_of(self, user_id: UUID) -> list[TenantOption]:
-        tenants = [
-            await self.tenants.get(membership.tenant_id)
-            for membership in await self.members.list_of_user(user_id)
-            if membership.status is MembershipStatus.ACTIVE
-        ]
-        return [
-            TenantOption(
-                id=tenant.id,
-                name=tenant.name,
-                slug=tenant.slug,
-                suspended=tenant.status is TenantStatus.SUSPENDED,
+        tenant_id = await self.log.home_of(user_id)
+        get_context().actor_id = user_id
+        async with transaction(self.session):
+            session_id = uuid7()
+            pair = await self.sessions.start(
+                user_id, tenant_id, two_factor=two_factor, session_id=session_id
             )
-            for tenant in tenants
-        ]
+            await self.log.record(
+                SignInEvent.SUCCESS, user_id, tenant_id, session=session_id
+            )
+        return pair
 
     async def _record_consent(self, user_id: UUID) -> None:
         for document in ConsentDocument:

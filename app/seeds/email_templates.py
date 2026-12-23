@@ -46,4 +46,12 @@ EMAIL_TEMPLATES: dict[str, dict[str, str]] = {
             "Accept the invitation:\n{{ link }}\n\nThe link works for 7 days.\n"
         ),
     },
+    "platform_alert": {
+        "subject": "ERP-SoftQare: {{ title }}",
+        "html": _page(
+            "<p>Hello {{ name }},</p><p><b>{{ title }}</b></p><p>{{ body }}</p>"
+            '<p><a href="{{ link }}">Open ERP-SoftQare</a></p>'
+        ),
+        "text": ("Hello {{ name }},\n\n{{ title }}\n\n{{ body }}\n\n{{ link }}\n"),
+    },
 }

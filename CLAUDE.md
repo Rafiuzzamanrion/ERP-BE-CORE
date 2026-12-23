@@ -21,7 +21,8 @@ Start-Process powershell -WorkingDirectory . -ArgumentList '-NoExit','-Command',
 ```
 
 - To run the three servers in Docker instead: `docker compose -f docker-compose.dev.yml --profile app up -d --build`.
-- New migration: `uv run alembic revision --autogenerate --rev-id 0002 -m "what changes"`, then review it by hand.
+- Maintenance commands: `uv run python -m app.ops.<name>`. `create_platform_owner --email …` and `check_owner_permission` are the ones for people.
+- New migration: `uv run alembic revision --autogenerate --rev-id 0004 -m "what changes"`, then review it by hand.
 - The app reads `.env`. Set `ENV_FILE=.env.example` to use the example values.
 - If `uv run` says `failed to canonicalize script path`, the folder was moved: `uv sync --reinstall`.
 - If `uv sync` says `Access is denied`, a server is still running.
@@ -73,7 +74,7 @@ tests/                 factories/, unit/, integration/, test_module_boundaries.p
 - Change data inside `async with transaction(session):`. Nested calls join the outer one.
 - Cache, sockets and jobs go through `on_commit`.
 - To raise an error and still keep a change, raise after the block.
-- Log every staff action with `AuditService`.
+- Log every staff action with `AuditService`. Sign-in events go through `SignInLogService` (ADR-028).
 
 **Access**
 - Protect routes with `require_permissions`, `require_module` or `require_platform_permission`. Check permissions, never role names.
