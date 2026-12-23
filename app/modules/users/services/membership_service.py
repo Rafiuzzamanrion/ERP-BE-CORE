@@ -9,17 +9,20 @@ from app.core.permissions import Scope
 from app.core.tenancy import current_tenant_id, set_identity
 from app.core.timezone import utcnow
 from app.modules.audit.services.audit_service import AuditService
+from app.modules.auth.constants import INVITE_TTL
 from app.modules.notifications.services.notification_service import NotificationService
 from app.modules.rbac.schemas.role_schema import Access, RoleSummary
 from app.modules.rbac.services.rbac_service import RbacService
 from app.modules.tenants.constants import TENANT_MANAGE
+from app.modules.tenants.services.tenant_service import TenantService
 from app.modules.users.constants import MembershipStatus
 from app.modules.users.events import USER_INVITED
 from app.modules.users.exceptions import (
     AlreadyMemberError,
-    LastOwnerError,
     MembershipStatusError,
     OwnAccountError,
+    OwnerProtectedError,
+    UserLimitError,
     UserNotFoundError,
 )
 from app.modules.users.models.user_model import Membership
@@ -41,6 +44,7 @@ class MembershipService:
         self.memberships = MembershipRepository(session)
         self.users = UserService(session)
         self.rbac = RbacService(session)
+        self.tenants = TenantService(session)
         self.audit = AuditService(session)
         self.notifications = NotificationService(session)
 
@@ -70,9 +74,17 @@ class MembershipService:
         self, query: UserListQuery, viewer_id: UUID, scope: Scope
     ) -> tuple[list[MemberPublic], int]:
         memberships, total = await self.memberships.list_page(
-            query, only_user_id=None if scope is Scope.ALL else viewer_id
+            query,
+            only_user_id=None if scope is Scope.ALL else viewer_id,
+            only_ids=await self.rbac.members_with(query.role_id)
+            if query.role_id
+            else None,
         )
         return await self._present(memberships), total
+
+    async def count_seats(self) -> int:
+        """How many places of the plan are taken."""
+        return await self.memberships.count_seats()
 
     # --- Joining -------------------------------------------------------------------
 
@@ -111,6 +123,27 @@ class MembershipService:
             if membership.status is not MembershipStatus.INVITED:
                 raise MembershipStatusError
             await self._after_invite(membership, membership.user.email)
+
+    async def cancel_invite(self, membership_id: UUID) -> MemberPublic:
+        """The link stops working, because only an invited member can accept."""
+        async with transaction(self.session):
+            membership = await self.get(membership_id)
+            if membership.status is not MembershipStatus.INVITED:
+                raise MembershipStatusError
+            await self._change_status(
+                membership, MembershipStatus.DEACTIVATED, "users.invite.cancel"
+            )
+        return (await self._present([membership]))[0]
+
+    async def expire_invites(self) -> int:
+        """Close the invitations whose link no longer works. Returns how many."""
+        async with transaction(self.session):
+            expired = await self.memberships.lock_invited_before(utcnow() - INVITE_TTL)
+            for membership in expired:
+                await self._change_status(
+                    membership, MembershipStatus.DEACTIVATED, "users.invite.expire"
+                )
+        return len(expired)
 
     async def activate_invited(self, user_id: UUID) -> Membership:
         """The person accepted the invitation."""
@@ -156,10 +189,8 @@ class MembershipService:
             before = await self._role_codes(membership_id)
             owners = await self._lock_owners()
             await self.rbac.set_roles(membership_id, role_ids, actor)
-            if membership_id in owners:
-                still_owners = await self.rbac.holders_of(TENANT_MANAGE)
-                if not owners & still_owners:
-                    raise LastOwnerError
+            if membership_id in owners - await self.rbac.holders_of(TENANT_MANAGE):
+                raise OwnerProtectedError
             after = await self._role_codes(membership_id)
             await self.audit.record(
                 "users.user.set_roles",
@@ -183,9 +214,11 @@ class MembershipService:
                 raise OwnAccountError
             if membership.status is MembershipStatus.DEACTIVATED:
                 raise MembershipStatusError
-            if owners == {membership_id}:
-                raise LastOwnerError
-            await self._change_status(membership, MembershipStatus.DEACTIVATED)
+            if membership_id in owners:
+                raise OwnerProtectedError
+            await self._change_status(
+                membership, MembershipStatus.DEACTIVATED, "users.user.deactivate"
+            )
         return (await self._present([membership]))[0]
 
     async def reactivate(self, membership_id: UUID) -> MemberPublic:
@@ -193,13 +226,16 @@ class MembershipService:
             membership = await self.get(membership_id)
             if membership.status is not MembershipStatus.DEACTIVATED:
                 raise MembershipStatusError
-            # Someone who never accepted the invitation still has to.
-            status = (
-                MembershipStatus.ACTIVE
-                if membership.joined_at
-                else MembershipStatus.INVITED
+            await self._check_room()
+            # Someone who never accepted the invitation still has to, with a new link.
+            has_joined = membership.joined_at is not None
+            await self._change_status(
+                membership,
+                MembershipStatus.ACTIVE if has_joined else MembershipStatus.INVITED,
+                "users.user.reactivate",
             )
-            await self._change_status(membership, status)
+            if not has_joined:
+                await self._after_invite(membership, membership.user.email)
         return (await self._present([membership]))[0]
 
     # --- Helpers -------------------------------------------------------------------
@@ -219,6 +255,7 @@ class MembershipService:
             user = await self.users.create(email=email, name=name)
         elif await self.memberships.get_for_user(user.id):
             raise AlreadyMemberError
+        await self._check_room()
         membership = Membership(
             user_id=user.id,
             user=user,
@@ -228,7 +265,14 @@ class MembershipService:
         )
         return await self.memberships.add(membership)
 
+    async def _check_room(self) -> None:
+        """Locks the subscription, so two invitations cannot share the last place."""
+        limit = await self.tenants.lock_user_limit(current_tenant_id(self.session))
+        if limit is not None and await self.memberships.count_seats() >= limit:
+            raise UserLimitError
+
     async def _after_invite(self, membership: Membership, email: str) -> None:
+        membership.invited_at = utcnow()
         await self.audit.record(
             "users.user.invite", "user", membership.id, after={"email": email}
         )
@@ -244,14 +288,14 @@ class MembershipService:
         return {owner.id for owner in await self.memberships.lock_active(holders)}
 
     async def _change_status(
-        self, membership: Membership, status: MembershipStatus
+        self, membership: Membership, status: MembershipStatus, action: str
     ) -> None:
         before = {"status": membership.status}
         membership.status = status
         deactivated = status is MembershipStatus.DEACTIVATED
         membership.deactivated_at = utcnow() if deactivated else None
         await self.audit.record(
-            f"users.user.{'deactivate' if deactivated else 'reactivate'}",
+            action,
             "user",
             membership.id,
             before=before,
@@ -271,6 +315,7 @@ class MembershipService:
                 name=m.display_name or m.user.name,
                 email=m.user.email,
                 phone=m.user.phone,
+                avatar_url=m.user.avatar_url,
                 status=m.status,
                 joined_at=m.joined_at,
                 roles=[RoleSummary.model_validate(role) for role in roles[m.id]],

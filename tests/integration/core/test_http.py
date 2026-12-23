@@ -38,7 +38,7 @@ async def test_request_ids(client):
 
 
 async def test_cors_allows_only_the_web_app(client):
-    for origin, allowed in (("http://localhost:3000", True), ("http://evil", False)):
+    for origin, allowed in (("http://localhost:3010", True), ("http://evil", False)):
         response = await client.get("/health/live", headers={"Origin": origin})
         assert ("access-control-allow-origin" in response.headers) is allowed
 

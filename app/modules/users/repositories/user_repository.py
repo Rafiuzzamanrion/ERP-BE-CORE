@@ -1,9 +1,11 @@
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import contains_eager
 
-from app.core.base_repository import BaseRepository
+from app.core.base_repository import BaseRepository, sort_by
+from app.core.pagination import ListQuery
 from app.modules.users.constants import MembershipStatus
 from app.modules.users.models.user_model import Membership, User
 from app.modules.users.schemas.user_schema import UserListQuery
@@ -17,6 +19,27 @@ class UserRepository(BaseRepository[User]):
 
     async def get_by_phone(self, phone: str) -> User | None:
         return await self.session.scalar(self.query().where(User.phone == phone))
+
+    async def search_among(
+        self, user_ids: set[UUID], search: str | None, query: ListQuery
+    ) -> tuple[list[User], int]:
+        statement = self.query().where(User.id.in_(user_ids))
+        if search:
+            statement = statement.where(self._matches(search))
+        return await self.page(statement.order_by(User.name, User.id), query)
+
+    async def ids_matching(self, user_ids: set[UUID], search: str) -> set[UUID]:
+        statement = select(User.id).where(User.id.in_(user_ids), self._matches(search))
+        return set(await self.session.scalars(statement))
+
+    async def get_many(self, user_ids: set[UUID]) -> list[User]:
+        return await self.all(self.query().where(User.id.in_(user_ids)))
+
+    @staticmethod
+    def _matches(search: str) -> ColumnElement[bool]:
+        return User.name.icontains(search, autoescape=True) | User.email.icontains(
+            search, autoescape=True
+        )
 
 
 class MembershipRepository(BaseRepository[Membership]):
@@ -40,13 +63,19 @@ class MembershipRepository(BaseRepository[Membership]):
         )
 
     async def list_page(
-        self, query: UserListQuery, only_user_id: UUID | None
+        self,
+        query: UserListQuery,
+        *,
+        only_user_id: UUID | None,
+        only_ids: set[UUID] | None,
     ) -> tuple[list[Membership], int]:
         statement = (
             self.query().join(Membership.user).options(contains_eager(Membership.user))
         )
         if only_user_id:
             statement = statement.where(Membership.user_id == only_user_id)
+        if only_ids is not None:
+            statement = statement.where(Membership.id.in_(only_ids))
         if query.status:
             statement = statement.where(Membership.status == query.status)
         if query.search:
@@ -55,7 +84,34 @@ class MembershipRepository(BaseRepository[Membership]):
                 | Membership.display_name.icontains(query.search, autoescape=True)
                 | User.email.icontains(query.search, autoescape=True)
             )
-        return await self.page(statement.order_by(User.name, Membership.id), query)
+        order = sort_by(
+            query.sort,
+            {
+                "name": func.lower(func.coalesce(Membership.display_name, User.name)),
+                "email": User.email,
+                "joined_at": Membership.joined_at,
+            },
+        )
+        return await self.page(statement.order_by(order, Membership.id), query)
+
+    async def count_seats(self) -> int:
+        """Everyone who takes up a place in the plan: active or invited."""
+        statement = select(func.count()).select_from(
+            self.query()
+            .where(Membership.status != MembershipStatus.DEACTIVATED)
+            .subquery()
+        )
+        return await self.session.scalar(statement) or 0
+
+    async def lock_invited_before(self, moment: datetime) -> list[Membership]:
+        # Rows from before the column existed have no invited_at.
+        sent_at = func.coalesce(Membership.invited_at, Membership.created_at)
+        return await self.all(
+            self.query()
+            .where(Membership.status == MembershipStatus.INVITED, sent_at < moment)
+            .with_for_update(of=Membership)
+            .execution_options(populate_existing=True)
+        )
 
     async def lock_active(self, membership_ids: set[UUID]) -> list[Membership]:
         """Lock the active ones, so two requests cannot both remove "the other" one."""

@@ -1,3 +1,4 @@
+from typing import ClassVar
 from uuid import UUID
 
 from sqlalchemy import ForeignKey, ForeignKeyConstraint, String, UniqueConstraint
@@ -53,6 +54,9 @@ class Role(TenantMixin, Base):
     module: Mapped[str | None] = mapped_column(String(40))
     is_system: Mapped[bool] = mapped_column(default=False)
     requires_two_factor: Mapped[bool] = mapped_column(default=False)
+
+    # Not a column. The service fills it in when it reads roles.
+    member_count: ClassVar[int] = 0
 
     grants: Mapped[list[RolePermission]] = relationship(
         lazy="selectin",

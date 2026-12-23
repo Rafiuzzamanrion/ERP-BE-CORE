@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,14 +14,23 @@ from app.modules.auth.exceptions import (
     InvalidRefreshTokenError,
     NotAMemberError,
     RefreshTokenReusedError,
+    SessionNotFoundError,
 )
 from app.modules.auth.models.auth_model import RefreshToken
 from app.modules.auth.repositories.auth_repository import RefreshTokenRepository
-from app.modules.auth.schemas.auth_schema import TokenPair
+from app.modules.auth.schemas.auth_schema import SessionPublic, TokenPair
 from app.modules.rbac.services.rbac_service import RbacService
 from app.modules.users.constants import MembershipStatus
 from app.modules.users.services.membership_service import MembershipService
 from app.modules.users.services.user_service import UserService
+
+
+def _time_of(session_id: UUID) -> datetime:
+    """A session's id is a UUIDv7: its first 48 bits are the milliseconds of its start.
+
+    Not `session_id.time`, which is wrong for the UUID class of the database driver.
+    """
+    return datetime.fromtimestamp((session_id.int >> 80) / 1000, UTC)
 
 
 def _revoked_key(session_id: UUID) -> str:
@@ -82,6 +91,33 @@ class SessionService:
         """Access tokens die too, because the caller also raises `token_version`."""
         async with transaction(self.session):
             await self.tokens.revoke_user(user_id)
+
+    async def end_others(self, user_id: UUID, keep: UUID) -> None:
+        """Like `end_all`, except for the session the person is using."""
+        async with transaction(self.session):
+            await self.tokens.revoke_others(user_id, keep)
+
+    async def list_open(self, user_id: UUID, current: UUID) -> list[SessionPublic]:
+        """The caller's own session first, then the most recently used ones."""
+        sessions = [
+            SessionPublic(
+                id=token.session_id,
+                started_at=_time_of(token.session_id),
+                last_seen_at=token.created_at,
+                ip=token.ip,
+                user_agent=token.user_agent,
+                current=token.session_id == current,
+            )
+            for token in await self.tokens.list_open(user_id)
+        ]
+        return sorted(sessions, key=lambda session: not session.current)
+
+    async def end_one(self, user_id: UUID, session_id: UUID) -> None:
+        async with transaction(self.session):
+            tokens = await self.tokens.list_open(user_id)
+            if session_id not in {token.session_id for token in tokens}:
+                raise SessionNotFoundError
+            await self._end_session(session_id)
 
     async def _rotate(
         self,

@@ -26,9 +26,14 @@ class MembershipStatusError(ConflictError):
     message = "This is not possible in the user's current status"
 
 
-class LastOwnerError(ConflictError):
-    code = "LAST_OWNER"
-    message = "The company must keep at least one active owner"
+class UserLimitError(ConflictError):
+    code = "USER_LIMIT_REACHED"
+    message = "Your plan does not allow more users"
+
+
+class OwnerProtectedError(ConflictError):
+    code = "OWNER_PROTECTED"
+    message = "The owner of the company cannot be deactivated or lose the role"
 
 
 class OwnAccountError(ForbiddenError):

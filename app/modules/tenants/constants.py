@@ -3,11 +3,13 @@ from enum import StrEnum
 from app.core.permissions import PermissionDef
 
 TENANT_READ = "tenants.tenant.read"
-# Whoever holds this owns the tenant: the last holder cannot be removed.
+TENANT_UPDATE = "tenants.tenant.update"
+# Whoever holds this owns the tenant, and cannot be removed from it (ADR-020).
 TENANT_MANAGE = "tenants.tenant.manage"
 
 PERMISSIONS = [
     PermissionDef(TENANT_READ, "See the company's details and modules"),
+    PermissionDef(TENANT_UPDATE, "Change the company's name, logo and time zone"),
     PermissionDef(TENANT_MANAGE, "Manage the company and its subscription"),
 ]
 

@@ -15,7 +15,7 @@ from uuid import UUID
 from faststream.rabbit import ExchangeType, RabbitExchange, RabbitQueue
 from faststream.rabbit.schemas.queue import QueueType
 from pydantic import BaseModel
-from sqlalchemy import Index, String, UniqueConstraint, select
+from sqlalchemy import Index, String, UniqueConstraint, delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -169,6 +169,18 @@ async def relay_outbox(session: AsyncSession, publish: Publish) -> int:
                 event.published_at = utcnow()
                 sent += 1
     return sent
+
+
+async def delete_old_events(session: AsyncSession, before: datetime) -> int:
+    """Forget events that were sent, and marks of events that were handled."""
+    async with transaction(session):
+        deleted = 0
+        for statement in (
+            delete(OutboxEvent).where(OutboxEvent.published_at < before),
+            delete(ProcessedEvent).where(ProcessedEvent.created_at < before),
+        ):
+            deleted += (await session.execute(statement)).rowcount
+    return deleted
 
 
 @asynccontextmanager

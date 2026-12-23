@@ -184,3 +184,18 @@ async def test_the_code_is_in_the_subject(client, outbox, owner):
     await post(client, "login", identifier=owner.email, password=PASSWORD)
     assert outbox[0].to == owner.email
     assert code_in(outbox[0]) in outbox[0].subject
+
+
+async def test_the_link_of_a_cancelled_invitation_stops_working(
+    client, outbox, session, owner
+):
+    response = await client.post(
+        "/api/v1/users/invite",
+        json={"email": "gone@example.com", "name": "Gone"},
+        headers=owner.headers,
+    )
+    await deliver(session)
+    path = f"/api/v1/users/{response.json()['data']['id']}/cancel-invite"
+    assert (await client.post(path, headers=owner.headers)).is_success
+    response = await accept(client, token_in(outbox[0]), password=NEW_PASSWORD)
+    assert response.json()["code"] == "MEMBERSHIP_STATUS"

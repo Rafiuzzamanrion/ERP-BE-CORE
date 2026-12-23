@@ -1,8 +1,8 @@
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
-from app.core.base_repository import BaseRepository
+from app.core.base_repository import BaseRepository, sort_by
 from app.core.timezone import utcnow
 from app.modules.tenants.constants import ModuleStatus
 from app.modules.tenants.models.tenant_model import (
@@ -17,6 +17,9 @@ from app.modules.tenants.schemas.tenant_schema import TenantListQuery
 class TenantRepository(BaseRepository[Tenant]):
     model = Tenant
 
+    async def get_many(self, tenant_ids: set[UUID]) -> list[Tenant]:
+        return await self.all(self.query().where(Tenant.id.in_(tenant_ids)))
+
     async def list_page(self, query: TenantListQuery) -> tuple[list[Tenant], int]:
         statement = self.query()
         if query.search:
@@ -26,7 +29,18 @@ class TenantRepository(BaseRepository[Tenant]):
             )
         if query.status:
             statement = statement.where(Tenant.status == query.status)
-        return await self.page(statement.order_by(Tenant.id.desc()), query)
+        if query.plan:
+            statement = (
+                statement.join(Subscription, Subscription.tenant_id == Tenant.id)
+                .join(Plan, Plan.id == Subscription.plan_id)
+                .where(Plan.code == query.plan)
+            )
+        order = sort_by(
+            query.sort,
+            # Ids are in the order of creation.
+            {"name": func.lower(Tenant.name), "created_at": Tenant.id},
+        )
+        return await self.page(statement.order_by(order, Tenant.id), query)
 
     async def slugs_like(self, base: str) -> set[str]:
         return set(
@@ -44,6 +58,14 @@ class PlanRepository(BaseRepository[Plan]):
             self.query().where(Plan.code == code, Plan.is_active)
         )
 
+    async def of_tenants(self, tenant_ids: list[UUID]) -> dict[UUID, Plan]:
+        rows = await self.session.execute(
+            select(Subscription.tenant_id, Plan)
+            .join(Plan, Plan.id == Subscription.plan_id)
+            .where(Subscription.tenant_id.in_(tenant_ids))
+        )
+        return {tenant_id: plan for tenant_id, plan in rows}
+
     async def exists(self, code: str) -> bool:
         statement = self.query().where(Plan.code == code)
         return await self.session.scalar(statement) is not None
@@ -52,11 +74,15 @@ class PlanRepository(BaseRepository[Plan]):
 class SubscriptionRepository(BaseRepository[Subscription]):
     model = Subscription
 
-    async def get_for(self, tenant_id: UUID) -> Subscription:
-        result = await self.session.scalars(
-            self.query().where(Subscription.tenant_id == tenant_id)
-        )
-        return result.one()
+    async def get_for(
+        self, tenant_id: UUID, *, for_update: bool = False
+    ) -> Subscription:
+        statement = self.query().where(Subscription.tenant_id == tenant_id)
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        return (await self.session.scalars(statement)).one()
 
 
 class TenantModuleRepository(BaseRepository[TenantModule]):

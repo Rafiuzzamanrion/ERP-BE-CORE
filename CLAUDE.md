@@ -12,7 +12,7 @@ Run with `uv run dev.py <command>`. The last three are servers: give each its ow
 | `migrate` | Bring the database up to date |
 | `seed` | Fill in system data and the local test accounts. Safe to repeat |
 | `check` | Lint, format check, and tests with coverage |
-| `api` | API on port 8000, with reload |
+| `api` | API on port 8010, with reload |
 | `worker` | Background jobs. Restart it after a change |
 | `consumer` | Events. Restart it after a change |
 

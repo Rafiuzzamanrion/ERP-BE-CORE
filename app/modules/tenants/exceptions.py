@@ -16,6 +16,11 @@ class PlanNotFoundError(NotFoundError):
     message = "Plan not found"
 
 
+class PlanUnchangedError(ConflictError):
+    code = "PLAN_UNCHANGED"
+    message = "The company already has this plan"
+
+
 class UnknownModuleError(NotFoundError):
     code = "UNKNOWN_MODULE"
     message = "This module does not exist"

@@ -3,11 +3,11 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.core.dependencies import DbSession
-from app.modules.audit.services.audit_service import AuditService
+from app.modules.audit.services.audit_log_service import AuditLogService
 
 
-def get_audit_service(session: DbSession) -> AuditService:
-    return AuditService(session)
+def get_audit_log_service(session: DbSession) -> AuditLogService:
+    return AuditLogService(session)
 
 
-AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
+AuditLogServiceDep = Annotated[AuditLogService, Depends(get_audit_log_service)]

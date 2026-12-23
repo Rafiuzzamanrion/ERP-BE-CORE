@@ -18,6 +18,7 @@ from app.modules.auth.constants import (
 )
 from app.modules.auth.exceptions import (
     InvalidCredentialsError,
+    InvalidCurrentPasswordError,
     InvalidLinkError,
     PasswordRequiredError,
 )
@@ -28,6 +29,7 @@ from app.modules.auth.schemas.auth_schema import (
     InviteAccept,
     LoginInput,
     MePublic,
+    PasswordChange,
     PasswordReset,
     Principal,
     RegisterInput,
@@ -147,6 +149,22 @@ class AuthService:
             await self.users.mark_email_verified(link.user_id)
             await self.sessions.end_all(link.user_id)
 
+    async def change_password(self, principal: Principal, data: PasswordChange) -> None:
+        """Ends the other sessions (ADR-022)."""
+        await hit(f"password:{principal.user_id}", *LOGIN_LIMIT)
+        user = await self.users.get(principal.user_id)
+        if not await verify_password(data.current_password, user.password_hash):
+            raise InvalidCurrentPasswordError
+        async with transaction(self.session):
+            await self.users.set_password(user.id, data.new_password)
+            await self.sessions.end_others(user.id, keep=principal.claims.session_id)
+            entry = ("auth.password.change", "user", user.id)
+            if tenant_id := principal.claims.tenant_id:
+                await set_tenant(self.session, tenant_id)
+                await self.audit.record(*entry)
+            else:
+                await self.audit.record_platform(*entry)
+
     async def accept_invite(self, data: InviteAccept) -> None:
         async with transaction(self.session):
             link = await self.links.use(LinkPurpose.INVITE, data.token)
@@ -170,6 +188,8 @@ class AuthService:
 
     async def me(self, principal: Principal) -> MePublic:
         user = await self.users.get(principal.user_id)
+        # Before entering the tenant, because it looks into every tenant.
+        two_factor_required = await self.two_factor.is_required(user.id)
         tenants = await self._tenants_of(user.id)
         tenant_id = principal.claims.tenant_id
         permissions, modules = {}, []
@@ -183,6 +203,7 @@ class AuthService:
             user=ProfilePublic.model_validate(user),
             tenants=tenants,
             platform_permissions=sorted(self.rbac.platform_permissions(role)),
+            two_factor_required=two_factor_required,
             tenant_id=tenant_id,
             permissions=permissions,
             modules=modules,

@@ -1,7 +1,7 @@
 """Validated field types shared by every module's schemas."""
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 import phonenumbers
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
@@ -47,6 +47,8 @@ Email = Annotated[str, Field(max_length=254), AfterValidator(normalize_email)]
 Phone = Annotated[str, Field(max_length=32), AfterValidator(normalize_phone)]
 NewPassword = Annotated[str, Field(min_length=10), AfterValidator(_check_password)]
 TimezoneName = Annotated[str, Field(max_length=64), AfterValidator(_check_timezone)]
+# Bangla follows once it is translated (ADR-017).
+Locale = Literal["en"]
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
 ]

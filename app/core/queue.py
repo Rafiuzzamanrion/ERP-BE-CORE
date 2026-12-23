@@ -12,6 +12,7 @@ HEARTBEAT_KEY = "erp:worker:heartbeat"
 HEARTBEAT_SECONDS = 15
 # Long enough that a short pause of the worker does not look like an outage.
 HEARTBEAT_TTL = 60
+NIGHTLY_TIMEOUT = 10 * 60
 
 _pool: ArqRedis | None = None
 
@@ -39,6 +40,11 @@ async def close_queue() -> None:
 
 def every_seconds(job, seconds: int) -> CronJob:
     return cron(job, second=set(range(0, 60, seconds)), run_at_startup=True)
+
+
+def every_night(job, minute: int) -> CronJob:
+    """At 2 in the night, in the time zone of the worker."""
+    return cron(job, hour=2, minute=minute, timeout=NIGHTLY_TIMEOUT)
 
 
 async def heartbeat(_ctx: dict) -> None:

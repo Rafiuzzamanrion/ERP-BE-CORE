@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import update
+from sqlalchemy import and_, update
 
 from app.core.base_repository import BaseRepository
 from app.core.timezone import utcnow
@@ -26,6 +26,24 @@ class RefreshTokenRepository(BaseRepository[RefreshToken]):
 
     async def revoke_user(self, user_id: UUID) -> None:
         await self._revoke(RefreshToken.user_id == user_id)
+
+    async def revoke_others(self, user_id: UUID, keep: UUID) -> None:
+        await self._revoke(
+            and_(RefreshToken.user_id == user_id, RefreshToken.session_id != keep)
+        )
+
+    async def list_open(self, user_id: UUID) -> list[RefreshToken]:
+        """The one usable token of each session."""
+        return await self.all(
+            self.query()
+            .where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.used_at.is_(None),
+                RefreshToken.revoked_at.is_(None),
+                RefreshToken.expires_at > utcnow(),
+            )
+            .order_by(RefreshToken.id.desc())
+        )
 
     async def _revoke(self, condition) -> None:
         await self.session.execute(

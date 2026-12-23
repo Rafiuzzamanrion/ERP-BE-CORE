@@ -120,10 +120,8 @@ async def test_switch_tenant(client, owner):
     pair = (await switch(other, owner.refresh_token)).json()["data"]
     profile = (await get_me(client, pair["access_token"])).json()["data"]
     assert profile["tenant_id"] == str(other)
-    assert profile["permissions"] == {
-        "users.user.read": "own",
-        "users.user.update": "own",
-    }
+    # The rights of an owner do not come along.
+    assert profile["permissions"] == {}
     assert len(profile["tenants"]) == 2
 
 

@@ -23,6 +23,9 @@ class Tenant(Base):
     suspension_reason: Mapped[str | None] = mapped_column(String(255))
     timezone: Mapped[str] = mapped_column(String(64), default=BUSINESS_TIMEZONE)
     currency: Mapped[str] = mapped_column(String(3), default="BDT")
+    locale: Mapped[str] = mapped_column(String(8), default="en")
+    logo_url: Mapped[str | None] = mapped_column(String(500))
+    logo_public_id: Mapped[str | None] = mapped_column(String(255))
 
 
 class Plan(Base):
@@ -35,6 +38,8 @@ class Plan(Base):
     currency: Mapped[str] = mapped_column(String(3), default="BDT")
     period_days: Mapped[int]
     module_codes: Mapped[list]
+    # Active and invited people. Empty means no limit.
+    max_users: Mapped[int | None]
     is_active: Mapped[bool] = mapped_column(default=True)
 
 

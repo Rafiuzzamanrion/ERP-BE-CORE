@@ -1,11 +1,17 @@
 from uuid import UUID
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import ColumnElement, Select, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_model import Base
 from app.core.pagination import ListQuery
 from app.core.tenancy import TenantMixin, current_tenant_id
+
+
+def sort_by(sort: str, columns: dict[str, ColumnElement]) -> ColumnElement:
+    """The order for a name from the query, where "-name" means descending."""
+    column = columns[sort.removeprefix("-")]
+    return column.desc().nulls_last() if sort.startswith("-") else column.asc()
 
 
 class BaseRepository[M: Base]:
@@ -69,3 +75,10 @@ class BaseRepository[M: Base]:
     async def delete(self, entity: M) -> None:
         await self.session.delete(entity)
         await self.session.flush()
+
+    async def delete_where(self, condition: ColumnElement[bool]) -> int:
+        """Delete many rows without loading them. For cleaning technical tables."""
+        if self.is_tenant_model:
+            raise RuntimeError("Tenant data is never deleted in bulk")
+        result = await self.session.execute(delete(self.model).where(condition))
+        return result.rowcount

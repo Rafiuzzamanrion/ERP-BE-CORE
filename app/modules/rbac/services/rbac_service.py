@@ -138,12 +138,17 @@ class RbacService:
     # --- Roles ---------------------------------------------------------------------
 
     async def list_roles(self) -> list[Role]:
-        return await self.roles.list_all()
+        roles = await self.roles.list_all()
+        counts = await self.assignments.count_by_role()
+        for role in roles:
+            role.member_count = counts.get(role.id, 0)
+        return roles
 
     async def get_role(self, role_id: UUID) -> Role:
         role = await self.roles.get(role_id)
         if role is None:
             raise RoleNotFoundError
+        role.member_count = len(await self.assignments.members_with(role_id))
         return role
 
     async def create_role(self, data: RoleCreate, actor: Access) -> Role:
@@ -196,7 +201,7 @@ class RbacService:
     async def delete_role(self, role_id: UUID, actor: Access) -> None:
         async with transaction(self.session):
             role = await self._get_custom(role_id, actor)
-            if await self.assignments.is_role_used(role_id):
+            if role.member_count:
                 raise RoleInUseError
             await self.audit.record(
                 "rbac.role.delete", "role", role.id, before=_snapshot(role)
@@ -210,6 +215,9 @@ class RbacService:
         for membership_id, role in await self.assignments.roles_for(membership_ids):
             result[membership_id].append(role)
         return result
+
+    async def members_with(self, role_id: UUID) -> set[UUID]:
+        return await self.assignments.members_with(role_id)
 
     async def holders_of(self, permission_code: str) -> set[UUID]:
         return await self.assignments.holders_of(permission_code)

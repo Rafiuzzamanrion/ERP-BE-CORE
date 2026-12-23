@@ -27,6 +27,8 @@ class User(Base):
     timezone: Mapped[str] = mapped_column(String(64), default=BUSINESS_TIMEZONE)
     locale: Mapped[str] = mapped_column(String(8), default="en")
     last_login_at: Mapped[datetime | None]
+    avatar_url: Mapped[str | None] = mapped_column(String(500))
+    avatar_public_id: Mapped[str | None] = mapped_column(String(255))
 
 
 class Membership(TenantMixin, Base):
@@ -48,6 +50,8 @@ class Membership(TenantMixin, Base):
         enum_type(MembershipStatus, "status")
     )
     invited_by: Mapped[UUID | None]
+    # When the newest invitation was sent.
+    invited_at: Mapped[datetime | None]
     joined_at: Mapped[datetime | None]
     deactivated_at: Mapped[datetime | None]
 

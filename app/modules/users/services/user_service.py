@@ -3,9 +3,12 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import transaction
+from app.core.pagination import ListQuery
 from app.core.security import hash_password
 from app.core.timezone import utcnow
 from app.core.types import normalize_email, normalize_phone
+from app.integrations.storage.cloudinary import StoredImage
+from app.integrations.storage.images import swap_image
 from app.modules.users.exceptions import (
     EmailTakenError,
     PhoneTakenError,
@@ -31,6 +34,17 @@ class UserService:
 
     async def find(self, user_id: UUID) -> User | None:
         return await self.users.get(user_id)
+
+    async def search_among(
+        self, user_ids: set[UUID], search: str | None, query: ListQuery
+    ) -> tuple[list[User], int]:
+        return await self.users.search_among(user_ids, search, query)
+
+    async def ids_matching(self, user_ids: set[UUID], search: str) -> set[UUID]:
+        return await self.users.ids_matching(user_ids, search)
+
+    async def get_many(self, user_ids: set[UUID | None]) -> dict[UUID, User]:
+        return {user.id: user for user in await self.users.get_many(user_ids - {None})}
 
     async def find_by_email(self, email: str) -> User | None:
         return await self.users.get_by_email(email)
@@ -89,6 +103,12 @@ class UserService:
                 # Only the phone number can be cleared.
                 if value is not None or name == "phone":
                     setattr(user, name, value)
+        return user
+
+    async def set_avatar(self, user_id: UUID, image: StoredImage | None) -> User:
+        async with transaction(self.session):
+            user = await self.get(user_id)
+            swap_image(self.session, user, "avatar", image)
         return user
 
     async def _check_phone(self, phone: str | None, own_id: UUID | None) -> None:

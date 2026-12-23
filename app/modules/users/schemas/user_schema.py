@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -26,6 +27,10 @@ class MembershipRolesUpdate(InputModel):
 class UserListQuery(ListQuery):
     search: str | None = Field(None, max_length=120)
     status: MembershipStatus | None = None
+    role_id: UUID | None = None
+    sort: Literal["name", "-name", "email", "-email", "joined_at", "-joined_at"] = (
+        "name"
+    )
 
 
 class ProfileUpdate(InputModel):
@@ -41,6 +46,7 @@ class ProfilePublic(PublicModel):
     name: str
     timezone: str
     locale: str
+    avatar_url: str | None
 
 
 class MemberPublic(BaseModel):
@@ -51,6 +57,7 @@ class MemberPublic(BaseModel):
     name: str
     email: str
     phone: str | None
+    avatar_url: str | None
     status: MembershipStatus
     joined_at: datetime | None
     roles: list[RoleSummary]

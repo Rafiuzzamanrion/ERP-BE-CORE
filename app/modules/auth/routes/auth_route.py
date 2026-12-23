@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, status
 
 from app.core.config import settings
@@ -16,10 +18,12 @@ from app.modules.auth.schemas.auth_schema import (
     InviteAccept,
     LoginInput,
     MePublic,
+    PasswordChange,
     PasswordForgot,
     PasswordReset,
     RefreshInput,
     RegisterInput,
+    SessionPublic,
     SwitchTenantInput,
     TokenPair,
     TwoFactorResend,
@@ -116,6 +120,31 @@ async def reset_password(
 ) -> ApiResponse[None]:
     await service.reset_password(data)
     return ApiResponse(message="Password changed. Sign in again.", data=None)
+
+
+@router.post("/password/change", dependencies=[limit("password", 30, 15)])
+async def change_password(
+    data: PasswordChange, service: AuthServiceDep, user: CurrentUser
+) -> ApiResponse[None]:
+    """The access token stops working. Renew it with the refresh token."""
+    await service.change_password(user, data)
+    return ApiResponse(message="Password changed", data=None)
+
+
+@router.get("/sessions")
+async def list_sessions(
+    service: SessionServiceDep, user: CurrentUser
+) -> ApiResponse[list[SessionPublic]]:
+    sessions = await service.list_open(user.user_id, user.claims.session_id)
+    return ApiResponse(data=sessions)
+
+
+@router.delete("/sessions/{session_id}")
+async def end_session(
+    session_id: UUID, service: SessionServiceDep, user: CurrentUser
+) -> ApiResponse[None]:
+    await service.end_one(user.user_id, session_id)
+    return ApiResponse(message="Session ended", data=None)
 
 
 @router.post("/invites/accept", dependencies=[limit("invite", 20, 60)])

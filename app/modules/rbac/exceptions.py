@@ -24,3 +24,8 @@ class RoleInUseError(ConflictError):
 class GrantExceedsOwnError(ForbiddenError):
     code = "GRANT_EXCEEDS_OWN"
     message = "You cannot give permissions that you do not have"
+
+
+class StaffNotFoundError(NotFoundError):
+    code = "STAFF_NOT_FOUND"
+    message = "This person has no platform role"

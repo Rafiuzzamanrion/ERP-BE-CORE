@@ -3,7 +3,7 @@ from base64 import urlsafe_b64decode
 from enum import StrEnum
 from typing import Literal, Self
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_SECRET_MARKER = "dev-only"  # noqa: S105
@@ -28,8 +28,8 @@ class Settings(BaseSettings):
 
     ENVIRONMENT: Environment = Environment.DEVELOPMENT
     LOG_LEVEL: Literal["debug", "info", "warning", "error"] = "info"
-    WEB_URL: str = "http://localhost:3000"
-    CORS_ORIGINS: str = "http://localhost:3000"
+    WEB_URL: str = "http://localhost:3010"
+    CORS_ORIGINS: str = "http://localhost:3010"
     MAX_BODY_BYTES: int = 10 * 1024 * 1024
 
     DATABASE_URL: str
@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     S3_SECRET_ACCESS_KEY: str = ""
 
     SENTRY_DSN: str = ""
+
+    # How long sent and handled events are kept.
+    EVENT_RETENTION_DAYS: int = Field(30, ge=1)
 
     @property
     def cors_origins(self) -> list[str]:

@@ -1,10 +1,12 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, UploadFile, status
 
 from app.core.pagination import paginated
+from app.core.rate_limiter import rate_limit
 from app.core.responses import ApiResponse, PaginatedResponse
+from app.integrations.storage.images import store_image
 from app.modules.auth.dependencies.auth_dependency import (
     CurrentTenant,
     CurrentUser,
@@ -41,6 +43,26 @@ async def update_my_profile(
     updated = await service.update_profile(user.user_id, data)
     return ApiResponse(
         message="Profile updated", data=ProfilePublic.model_validate(updated)
+    )
+
+
+@router.put("/me/avatar", dependencies=[Depends(rate_limit("avatar", 20, 60 * 60))])
+async def set_my_avatar(
+    file: UploadFile, service: UserServiceDep, user: CurrentUser
+) -> ApiResponse[ProfilePublic]:
+    updated = await service.set_avatar(user.user_id, await store_image(file, "avatars"))
+    return ApiResponse(
+        message="Picture saved", data=ProfilePublic.model_validate(updated)
+    )
+
+
+@router.delete("/me/avatar")
+async def remove_my_avatar(
+    service: UserServiceDep, user: CurrentUser
+) -> ApiResponse[ProfilePublic]:
+    updated = await service.set_avatar(user.user_id, None)
+    return ApiResponse(
+        message="Picture removed", data=ProfilePublic.model_validate(updated)
     )
 
 
@@ -116,6 +138,17 @@ async def resend_invite(
 ) -> ApiResponse[None]:
     await service.resend_invite(membership_id)
     return ApiResponse(message="Invitation sent again", data=None)
+
+
+@router.post(
+    "/{membership_id}/cancel-invite",
+    dependencies=[Depends(require_permissions(USER_INVITE))],
+)
+async def cancel_invite(
+    membership_id: UUID, service: MembershipServiceDep
+) -> ApiResponse[MemberPublic]:
+    member = await service.cancel_invite(membership_id)
+    return ApiResponse(message="Invitation cancelled", data=member)
 
 
 @router.post(

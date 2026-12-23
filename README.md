@@ -22,7 +22,7 @@ uv run dev.py worker
 uv run dev.py consumer
 ```
 
-- API docs: http://localhost:8000/api-docs
+- API docs: http://localhost:8010/api-docs
 - Emails sent locally: http://localhost:8035
 - Local test accounts: `app/seeds/dev_accounts.py`
 

@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.core.base_repository import BaseRepository
 from app.core.permissions import PermissionDef
 from app.core.tenancy import current_tenant_id
+from app.modules.rbac.constants import PlatformRole
 from app.modules.rbac.models.role_model import (
     MembershipRole,
     Permission,
@@ -72,9 +73,17 @@ class MembershipRoleRepository(BaseRepository[MembershipRole]):
         )
         return [(membership_id, role) for membership_id, role in rows]
 
-    async def is_role_used(self, role_id: UUID) -> bool:
-        statement = self.query().where(MembershipRole.role_id == role_id).limit(1)
-        return await self.session.scalar(statement) is not None
+    async def members_with(self, role_id: UUID) -> set[UUID]:
+        rows = await self.all(self.query().where(MembershipRole.role_id == role_id))
+        return {row.membership_id for row in rows}
+
+    async def count_by_role(self) -> dict[UUID, int]:
+        rows = await self.session.execute(
+            select(MembershipRole.role_id, func.count())
+            .where(MembershipRole.tenant_id == current_tenant_id(self.session))
+            .group_by(MembershipRole.role_id)
+        )
+        return {role_id: number for role_id, number in rows}
 
     async def holders_of(self, permission_code: str) -> set[UUID]:
         """Memberships that hold a permission through any of their roles."""
@@ -97,3 +106,21 @@ class PlatformStaffRepository(BaseRepository[PlatformStaff]):
         return await self.session.scalar(
             self.query().where(PlatformStaff.user_id == user_id)
         )
+
+    async def roles_by_user(
+        self, role: PlatformRole | None
+    ) -> dict[UUID, PlatformRole]:
+        statement = self.query()
+        if role:
+            statement = statement.where(PlatformStaff.role == role)
+        return {staff.user_id: staff.role for staff in await self.all(statement)}
+
+    async def lock_owners(self) -> set[UUID]:
+        owners = await self.all(
+            self.query()
+            .where(PlatformStaff.role == PlatformRole.OWNER)
+            .order_by(PlatformStaff.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return {staff.user_id for staff in owners}

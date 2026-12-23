@@ -18,8 +18,12 @@ async def owner():
 
 
 @pytest.fixture
-async def employee(owner):
-    return await create_member(owner.tenant_id, "employee")
+async def employee(client, owner):
+    """Someone who sees and edits only themselves."""
+    own = {"users.user.read": "own", "users.user.update": "own"}
+    body = {"name": "Self", "permissions": own}
+    await client.post("/api/v1/roles", json=body, headers=owner.headers)
+    return await create_member(owner.tenant_id, "custom-self")
 
 
 async def roles_by_code(client, member) -> dict[str, str]:
@@ -135,7 +139,7 @@ async def test_deactivation_works_at_once_and_is_reversible(client, owner, emplo
 
     response = await call(client, owner, "POST", f"{path}/reactivate")
     assert response.json()["data"]["status"] == "active"
-    assert [r["code"] for r in response.json()["data"]["roles"]] == ["employee"]
+    assert [r["code"] for r in response.json()["data"]["roles"]] == ["custom-self"]
     assert (await call(client, employee, "GET", "")).is_success
     response = await call(client, owner, "POST", f"{path}/reactivate")
     assert response.json()["code"] == "MEMBERSHIP_STATUS"
@@ -148,19 +152,9 @@ async def test_a_deactivated_invitation_is_still_an_invitation(client, owner):
     assert response.json()["data"]["status"] == "invited"
 
 
-async def test_the_last_owner_stays(client, owner):
-    admin = await create_member(owner.tenant_id, "tenant_admin")
-    path = f"/{owner.membership_id}"
-    response = await call(client, owner, "POST", f"{path}/deactivate")
-    assert response.json()["code"] == "OWN_ACCOUNT"
-    response = await call(client, admin, "POST", f"{path}/deactivate")
-    assert response.json()["code"] == "LAST_OWNER"
-    response = await call(client, owner, "PUT", f"{path}/roles", role_ids=[])
-    assert response.json()["code"] == "LAST_OWNER"
-
-    second = await create_member(owner.tenant_id)
-    response = await call(client, second, "PUT", f"{path}/roles", role_ids=[])
-    assert response.json()["data"]["roles"] == []
+async def test_nobody_deactivates_themselves(client, owner):
+    path = f"/{owner.membership_id}/deactivate"
+    assert (await call(client, owner, "POST", path)).json()["code"] == "OWN_ACCOUNT"
 
 
 async def test_role_changes_work_at_once(client, owner, employee):
@@ -168,7 +162,7 @@ async def test_role_changes_work_at_once(client, owner, employee):
     path = f"/{employee.membership_id}/roles"
     assert (await call(client, employee, "GET", "")).json()["meta"]["total"] == 1
     response = await call(
-        client, owner, "PUT", path, role_ids=[roles["hr_officer"], roles["employee"]]
+        client, owner, "PUT", path, role_ids=[roles["hr_officer"], roles["custom-self"]]
     )
     assert response.is_success
     # The widest scope of the two roles counts.

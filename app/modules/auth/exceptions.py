@@ -11,6 +11,17 @@ class InvalidCredentialsError(UnauthorizedError):
     message = "The email, phone number or password is not correct"
 
 
+class InvalidCurrentPasswordError(AppException):
+    # Not 401: clients take that for an ended session.
+    code = "INVALID_CURRENT_PASSWORD"
+    message = "The current password is not correct"
+
+
+class SessionNotFoundError(NotFoundError):
+    code = "SESSION_NOT_FOUND"
+    message = "This session has already ended"
+
+
 class InvalidTokenError(UnauthorizedError):
     code = "INVALID_TOKEN"
     message = "Your session is not valid. Sign in again."

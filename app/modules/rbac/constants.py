@@ -5,7 +5,7 @@ from app.modules.audit.constants import PERMISSIONS as AUDIT_PERMISSIONS
 from app.modules.tenants.constants import PERMISSIONS as TENANT_PERMISSIONS
 from app.modules.tenants.constants import TENANT_MANAGE, TENANT_READ
 from app.modules.users.constants import PERMISSIONS as USER_PERMISSIONS
-from app.modules.users.constants import USER_INVITE, USER_READ, USER_UPDATE
+from app.modules.users.constants import USER_INVITE, USER_READ
 
 ROLE_READ = "rbac.role.read"
 ROLE_MANAGE = "rbac.role.manage"
@@ -46,18 +46,17 @@ ROLE_TEMPLATES = [
     RoleTemplate(
         "payroll_officer", "Payroll officer", {USER_READ: Scope.ALL}, module="hrm"
     ),
-    RoleTemplate(
-        "employee",
-        "Employee",
-        {USER_READ: Scope.OWN, USER_UPDATE: Scope.OWN},
-        module="hrm",
-    ),
+    # People need no permission for their own account (ADR-021).
+    RoleTemplate("employee", "Employee", {}, module="hrm"),
 ]
 
 PLATFORM_TENANT_READ = "platform.tenant.read"
 PLATFORM_TENANT_MANAGE = "platform.tenant.manage"
 PLATFORM_MODULE_MANAGE = "platform.module.manage"
+PLATFORM_PLAN_MANAGE = "platform.plan.manage"
 PLATFORM_AUDIT_READ = "platform.audit.read"
+PLATFORM_AUDIT_EXPORT = "platform.audit.export"
+PLATFORM_STAFF_MANAGE = "platform.staff.manage"
 
 PLATFORM_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "platform_owner": frozenset(
@@ -65,13 +64,18 @@ PLATFORM_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             PLATFORM_TENANT_READ,
             PLATFORM_TENANT_MANAGE,
             PLATFORM_MODULE_MANAGE,
+            PLATFORM_PLAN_MANAGE,
             PLATFORM_AUDIT_READ,
+            PLATFORM_AUDIT_EXPORT,
+            PLATFORM_STAFF_MANAGE,
         }
     ),
     # Sees which tenants exist, never their data. Opening a tenant needs the
     # consent flow of ADR-006, which is not built yet.
     "platform_support": frozenset({PLATFORM_TENANT_READ}),
-    "platform_billing": frozenset({PLATFORM_TENANT_READ, PLATFORM_MODULE_MANAGE}),
+    "platform_billing": frozenset(
+        {PLATFORM_TENANT_READ, PLATFORM_MODULE_MANAGE, PLATFORM_PLAN_MANAGE}
+    ),
 }
 
 

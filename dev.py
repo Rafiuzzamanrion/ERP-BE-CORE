@@ -15,7 +15,7 @@ COMMANDS: dict[str, list[list[str]]] = {
             "uvicorn",
             "app.main:socket_app",
             "--port",
-            "8000",
+            "8010",
             "--no-access-log",
             "--reload",
             "--reload-dir",

@@ -78,6 +78,11 @@ class PasswordReset(InputModel):
     password: NewPassword
 
 
+class PasswordChange(InputModel):
+    current_password: str = Secret
+    new_password: NewPassword
+
+
 class InviteAccept(InputModel):
     token: str = Secret
     password: NewPassword | None = None
@@ -106,6 +111,15 @@ class ChallengePublic(BaseModel):
 type SignInResult = TokenPair | ChallengePublic
 
 
+class SessionPublic(BaseModel):
+    id: UUID
+    started_at: datetime
+    last_seen_at: datetime
+    ip: str | None
+    user_agent: str | None
+    current: bool
+
+
 class TenantOption(BaseModel):
     id: UUID
     name: str
@@ -117,6 +131,7 @@ class MePublic(BaseModel):
     user: ProfilePublic
     tenants: list[TenantOption]
     platform_permissions: list[str]
+    two_factor_required: bool
     tenant_id: UUID | None
     permissions: dict[str, Scope]
     modules: list[str]

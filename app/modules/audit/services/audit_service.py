@@ -4,7 +4,6 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.base_repository import BaseRepository
 from app.core.context import get_context
 from app.modules.audit.constants import SECRET_WORDS
 from app.modules.audit.models.audit_log_model import AuditLog, PlatformAuditLog
@@ -12,7 +11,6 @@ from app.modules.audit.repositories.audit_log_repository import (
     AuditLogRepository,
     PlatformAuditLogRepository,
 )
-from app.modules.audit.schemas.audit_log_schema import AuditLogListQuery
 
 REDACTED = "[redacted]"
 
@@ -97,21 +95,3 @@ class AuditService:
             "ip": context.ip,
             "request_id": context.request_id,
         }
-
-    async def list_logs(self, query: AuditLogListQuery) -> tuple[list[AuditLog], int]:
-        return await self._list(self.logs, query)
-
-    async def list_platform_logs(
-        self, query: AuditLogListQuery
-    ) -> tuple[list[PlatformAuditLog], int]:
-        return await self._list(self.platform_logs, query)
-
-    @staticmethod
-    async def _list(repository: BaseRepository, query: AuditLogListQuery):
-        statement = repository.query()
-        for name in ("action", "entity_type", "entity_id"):
-            if (value := getattr(query, name)) is not None:
-                statement = statement.where(getattr(repository.model, name) == value)
-        return await repository.page(
-            statement.order_by(repository.model.id.desc()), query
-        )

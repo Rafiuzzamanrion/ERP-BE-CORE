@@ -15,6 +15,8 @@ from app.modules.rbac.schemas.role_schema import (
     RolePublic,
     RoleUpdate,
 )
+from app.modules.tenants.constants import MODULE_REGISTRY
+from app.modules.tenants.dependencies.tenant_dependency import TenantServiceDep
 
 router = APIRouter(tags=["Roles"])
 can_read = Depends(require_permissions(ROLE_READ))
@@ -22,7 +24,11 @@ can_manage = Depends(require_permissions(ROLE_MANAGE))
 
 
 @router.get("/permissions", dependencies=[can_read])
-async def list_permissions() -> ApiResponse[list[PermissionPublic]]:
+async def list_permissions(
+    tenant: CurrentTenant, tenants: TenantServiceDep
+) -> ApiResponse[list[PermissionPublic]]:
+    """Without those of modules that the company does not have."""
+    hidden = MODULE_REGISTRY.keys() - await tenants.active_modules(tenant.tenant_id)
     return ApiResponse(
         data=[
             PermissionPublic(
@@ -32,6 +38,7 @@ async def list_permissions() -> ApiResponse[list[PermissionPublic]]:
                 scopes=list(permission.scopes),
             )
             for permission in PERMISSIONS.values()
+            if permission.module not in hidden
         ]
     )
 

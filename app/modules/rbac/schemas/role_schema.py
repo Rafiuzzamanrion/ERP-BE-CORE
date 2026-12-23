@@ -57,6 +57,7 @@ class RoleSummary(PublicModel):
 
 class RolePublic(RoleSummary):
     description: str
+    member_count: int
     module: str | None
     is_system: bool
     requires_two_factor: bool

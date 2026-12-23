@@ -8,6 +8,7 @@ from app.core.responses import ApiResponse, PaginatedResponse
 from app.modules.auth.dependencies.auth_dependency import require_platform_permission
 from app.modules.rbac.constants import (
     PLATFORM_MODULE_MANAGE,
+    PLATFORM_PLAN_MANAGE,
     PLATFORM_TENANT_MANAGE,
     PLATFORM_TENANT_READ,
 )
@@ -17,9 +18,12 @@ from app.modules.tenants.dependencies.tenant_dependency import (
 )
 from app.modules.tenants.schemas.tenant_schema import (
     ModuleGrant,
+    PlanChange,
     PlanPublic,
+    PlanUpdate,
+    PlatformTenantDetail,
     TenantCreate,
-    TenantDetail,
+    TenantListItem,
     TenantListQuery,
     TenantModulePublic,
     TenantPublic,
@@ -29,6 +33,7 @@ from app.modules.tenants.schemas.tenant_schema import (
 router = APIRouter(prefix="/platform", tags=["Platform"])
 can_read = Depends(require_platform_permission(PLATFORM_TENANT_READ))
 can_manage = Depends(require_platform_permission(PLATFORM_TENANT_MANAGE))
+can_manage_plans = Depends(require_platform_permission(PLATFORM_PLAN_MANAGE))
 can_manage_modules = Depends(require_platform_permission(PLATFORM_MODULE_MANAGE))
 
 
@@ -38,12 +43,20 @@ async def list_plans(service: TenantServiceDep) -> ApiResponse[list[PlanPublic]]
     return ApiResponse(data=[PlanPublic.model_validate(plan) for plan in plans])
 
 
+@router.patch("/plans/{code}", dependencies=[can_manage_plans])
+async def update_plan(
+    code: str, data: PlanUpdate, service: TenantServiceDep
+) -> ApiResponse[PlanPublic]:
+    plan = await service.update_plan(code, data)
+    return ApiResponse(message="Plan updated", data=PlanPublic.model_validate(plan))
+
+
 @router.get("/tenants", dependencies=[can_read])
 async def list_tenants(
     query: Annotated[TenantListQuery, Query()], service: TenantServiceDep
-) -> PaginatedResponse[TenantPublic]:
+) -> PaginatedResponse[TenantListItem]:
     tenants, total = await service.list_tenants(query)
-    return paginated([TenantPublic.model_validate(t) for t in tenants], total, query)
+    return paginated(tenants, total, query)
 
 
 @router.post("/tenants", status_code=status.HTTP_201_CREATED, dependencies=[can_manage])
@@ -58,9 +71,17 @@ async def create_tenant(
 
 @router.get("/tenants/{tenant_id}", dependencies=[can_read])
 async def get_tenant(
-    tenant_id: UUID, service: TenantServiceDep
-) -> ApiResponse[TenantDetail]:
+    tenant_id: UUID, service: PlatformTenantServiceDep
+) -> ApiResponse[PlatformTenantDetail]:
     return ApiResponse(data=await service.get_detail(tenant_id))
+
+
+@router.put("/tenants/{tenant_id}/plan", dependencies=[can_manage_plans])
+async def change_plan(
+    tenant_id: UUID, data: PlanChange, service: PlatformTenantServiceDep
+) -> ApiResponse[PlatformTenantDetail]:
+    detail = await service.change_plan(tenant_id, data.plan_code)
+    return ApiResponse(message="Plan changed", data=detail)
 
 
 @router.post("/tenants/{tenant_id}/suspend", dependencies=[can_manage])
