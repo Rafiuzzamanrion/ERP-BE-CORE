@@ -11,6 +11,7 @@ from app.core.timezone import utcnow
 from app.integrations.storage.cloudinary import StoredImage
 from app.integrations.storage.images import swap_image
 from app.modules.audit.services.audit_service import AuditService
+from app.modules.hrm_core.services.organization_service import OrganizationService
 from app.modules.rbac.services.rbac_service import RbacService
 from app.modules.tenants.constants import (
     MODULE_REGISTRY,
@@ -200,6 +201,7 @@ class TenantService:
             await self.rbac.ensure_system_roles(None)
             for code in plan.module_codes:
                 await self._enable(tenant.id, code, subscription.period_end)
+            await OrganizationService(self.session).ensure_defaults(name)
         return tenant
 
     async def suspend(self, tenant_id: UUID, reason: str) -> Tenant:
@@ -251,17 +253,22 @@ class TenantService:
     async def active_modules(self, tenant_id: UUID) -> set[str]:
         return await self.modules.active_codes(tenant_id)
 
+    async def ids_with_module(self, code: str) -> list[UUID]:
+        """For jobs: the companies that can use the module today."""
+        return await self.modules.tenants_with(code)
+
     async def check_module(self, tenant_id: UUID, code: str) -> None:
         if code not in await self.active_modules(tenant_id):
             raise ModuleNotEnabledError
 
-    async def sync_system_roles(self) -> None:
-        """Bring every tenant's system roles up to date with the code."""
+    async def sync_system_data(self) -> None:
+        """Bring what every tenant has from us up to date with the code."""
         for tenant in await self.tenants.all():
             await set_tenant(self.session, tenant.id)
             await self.rbac.ensure_system_roles(None)
             for module in await self.modules.list_for(tenant.id):
                 await self.rbac.ensure_system_roles(module.module_code)
+            await OrganizationService(self.session).ensure_defaults(tenant.name)
         await set_tenant(self.session, None)
 
     async def _get_plan(self, code: str) -> Plan:

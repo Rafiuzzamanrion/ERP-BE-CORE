@@ -2,6 +2,16 @@ from enum import StrEnum
 
 from app.core.permissions import PermissionDef, RoleTemplate, Scope
 from app.modules.audit.constants import PERMISSIONS as AUDIT_PERMISSIONS
+from app.modules.hrm_core.constants import (
+    DOCUMENT_MANAGE,
+    DOCUMENT_READ,
+    EMPLOYEE_CREATE,
+    EMPLOYEE_READ,
+    EMPLOYEE_UPDATE,
+    ORG_READ,
+    SENSITIVE_READ,
+)
+from app.modules.hrm_core.constants import PERMISSIONS as HRM_PERMISSIONS
 from app.modules.tenants.constants import PERMISSIONS as TENANT_PERMISSIONS
 from app.modules.tenants.constants import TENANT_READ
 from app.modules.users.constants import PERMISSIONS as USER_PERMISSIONS
@@ -20,6 +30,7 @@ PERMISSIONS: dict[str, PermissionDef] = {
         PermissionDef(ROLE_MANAGE, "Create, edit and delete custom roles"),
         PermissionDef(ROLE_ASSIGN, "Give roles to users"),
         *AUDIT_PERMISSIONS,
+        *HRM_PERMISSIONS,
     ]
 }
 
@@ -28,7 +39,6 @@ OWNER_ONLY = frozenset(code for code, p in PERMISSIONS.items() if p.owner_only)
 
 OWNER_ROLE = "tenant_owner"
 
-# The HRM roles gain their HRM permissions when that module is built.
 ROLE_TEMPLATES = [
     RoleTemplate(OWNER_ROLE, "Owner", EVERYTHING, requires_two_factor=True),
     RoleTemplate(
@@ -40,15 +50,43 @@ ROLE_TEMPLATES = [
     RoleTemplate(
         "hr_manager",
         "HR manager",
-        {TENANT_READ: Scope.ALL, USER_READ: Scope.ALL, USER_INVITE: Scope.ALL},
+        dict.fromkeys(
+            [TENANT_READ, USER_READ, USER_INVITE, *(p.code for p in HRM_PERMISSIONS)],
+            Scope.ALL,
+        ),
         module="hrm",
     ),
-    RoleTemplate("hr_officer", "HR officer", {USER_READ: Scope.ALL}, module="hrm"),
+    # Sees personal numbers masked.
     RoleTemplate(
-        "payroll_officer", "Payroll officer", {USER_READ: Scope.ALL}, module="hrm"
+        "hr_officer",
+        "HR officer",
+        dict.fromkeys(
+            [
+                USER_READ,
+                ORG_READ,
+                EMPLOYEE_READ,
+                EMPLOYEE_CREATE,
+                EMPLOYEE_UPDATE,
+                DOCUMENT_READ,
+                DOCUMENT_MANAGE,
+            ],
+            Scope.ALL,
+        ),
+        module="hrm",
+    ),
+    RoleTemplate(
+        "payroll_officer",
+        "Payroll officer",
+        dict.fromkeys([USER_READ, ORG_READ, EMPLOYEE_READ, SENSITIVE_READ], Scope.ALL),
+        module="hrm",
     ),
     # People need no permission for their own account (ADR-021).
-    RoleTemplate("employee", "Employee", {}, module="hrm"),
+    RoleTemplate(
+        "employee",
+        "Employee",
+        {EMPLOYEE_READ: Scope.OWN, DOCUMENT_READ: Scope.OWN},
+        module="hrm",
+    ),
 ]
 
 PLATFORM_TENANT_READ = "platform.tenant.read"

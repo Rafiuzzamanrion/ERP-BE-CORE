@@ -12,6 +12,7 @@ from app.core.queue import (
     HEARTBEAT_SECONDS,
     QUEUE_NAME,
     every_minutes,
+    every_morning,
     every_night,
     every_seconds,
     heartbeat,
@@ -21,6 +22,7 @@ from app.core.sentry import init_sentry
 from app.core.timezone import BUSINESS_TIMEZONE
 from app.jobs.auth_jobs import send_password_reset, send_two_factor_code
 from app.jobs.cleanup_jobs import clean_events, clean_sign_in_data, expire_invites
+from app.jobs.hrm_jobs import remind_expiring_documents
 from app.jobs.monitoring_jobs import check_queues
 from app.jobs.outbox_jobs import create_publisher, relay_events
 
@@ -55,6 +57,7 @@ class WorkerSettings:
         every_night(expire_invites, minute=0),
         every_night(clean_sign_in_data, minute=10),
         every_night(clean_events, minute=20),
+        every_morning(remind_expiring_documents, hour=7),
     ]
     timezone = ZoneInfo(BUSINESS_TIMEZONE)
     on_startup = on_startup

@@ -1,6 +1,9 @@
 """Field encryption for NID, TIN, passport and bank account numbers."""
 
+import hmac
 from functools import lru_cache
+from hashlib import sha256
+from uuid import UUID
 
 from cryptography.fernet import Fernet, MultiFernet
 from sqlalchemy import Text
@@ -20,6 +23,15 @@ def encrypt(value: str) -> str:
 
 def decrypt(value: str) -> str:
     return _fernet().decrypt(value.encode()).decode()
+
+
+def blind_index(kind: str, value: str, tenant_id: UUID) -> str:
+    """A fingerprint to find an encrypted value by, when the whole value is known.
+
+    Different for every company and every kind of number. Clean the value first.
+    """
+    message = f"{tenant_id}:{kind}:{value}".encode()
+    return hmac.new(settings.BLIND_INDEX_KEY.encode(), message, sha256).hexdigest()
 
 
 class EncryptedString(TypeDecorator[str]):

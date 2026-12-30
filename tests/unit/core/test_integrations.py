@@ -1,3 +1,5 @@
+from urllib.parse import unquote
+
 import pytest
 
 from app.core.config import settings
@@ -79,6 +81,14 @@ async def test_files(monkeypatch):
     url = b2.signed_url("a/b.pdf")
     assert url.startswith(f"{settings.S3_ENDPOINT_URL}/{settings.S3_BUCKET}/a/b.pdf?")
     assert f"X-Amz-Expires={b2.SIGNED_URL_SECONDS}" in url
+
+
+def test_a_signed_link_says_how_to_open_the_file():
+    url = unquote(b2.signed_url("a/b", "পরিচয়পত্র.pdf", "application/pdf"))
+    assert "response-content-type=application/pdf" in url
+    assert "response-content-disposition=inline; filename*=UTF-8''" in url
+    url = unquote(b2.signed_url("a/b", "b.pdf", "application/pdf", is_download=True))
+    assert "attachment; filename*=UTF-8''b.pdf" in url
 
 
 async def test_sms_and_ai_are_only_stand_ins():

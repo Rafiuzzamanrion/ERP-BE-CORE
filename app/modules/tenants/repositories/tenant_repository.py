@@ -1,10 +1,10 @@
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 
 from app.core.base_repository import BaseRepository, sort_by
 from app.core.timezone import utcnow
-from app.modules.tenants.constants import ModuleStatus
+from app.modules.tenants.constants import ModuleStatus, TenantStatus
 from app.modules.tenants.models.tenant_model import (
     Plan,
     Subscription,
@@ -102,16 +102,37 @@ class TenantModuleRepository(BaseRepository[TenantModule]):
             )
         )
 
+    async def tenants_with(self, code: str) -> list[UUID]:
+        """Companies that can use the module today and are not suspended."""
+        return list(
+            await self.session.scalars(
+                select(TenantModule.tenant_id)
+                .join(Tenant, Tenant.id == TenantModule.tenant_id)
+                .where(
+                    TenantModule.module_code == code,
+                    Tenant.status == TenantStatus.ACTIVE,
+                    self._is_active(),
+                )
+                .order_by(TenantModule.tenant_id)
+            )
+        )
+
     async def active_codes(self, tenant_id: UUID) -> set[str]:
         return set(
             await self.session.scalars(
                 select(TenantModule.module_code).where(
                     TenantModule.tenant_id == tenant_id,
-                    TenantModule.status == ModuleStatus.ACTIVE,
-                    or_(
-                        TenantModule.valid_until.is_(None),
-                        TenantModule.valid_until > utcnow(),
-                    ),
+                    self._is_active(),
                 )
             )
+        )
+
+    @staticmethod
+    def _is_active() -> ColumnElement[bool]:
+        return and_(
+            TenantModule.status == ModuleStatus.ACTIVE,
+            or_(
+                TenantModule.valid_until.is_(None),
+                TenantModule.valid_until > utcnow(),
+            ),
         )

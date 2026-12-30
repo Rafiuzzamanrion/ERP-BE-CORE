@@ -121,7 +121,10 @@ async def test_switch_tenant(client, owner):
     profile = (await get_me(client, pair["access_token"])).json()["data"]
     assert profile["tenant_id"] == str(other)
     # The rights of an owner do not come along.
-    assert profile["permissions"] == {}
+    assert profile["permissions"] == {
+        "hrm.document.read": "own",
+        "hrm.employee.read": "own",
+    }
     assert len(profile["tenants"]) == 2
 
 

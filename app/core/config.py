@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     JWT_REFRESH_TTL: int = 30 * 24 * 60 * 60
     # Comma separated Fernet keys. The first encrypts, all of them decrypt.
     FIELD_ENCRYPTION_KEYS: str
+    # Never changes, unlike the keys above: blind indexes cannot be made again quickly.
+    BLIND_INDEX_KEY: str
     BCRYPT_ROUNDS: int = 12
     GOOGLE_SIGN_IN_ENABLED: bool = False
     GOOGLE_CLIENT_ID: str = ""
@@ -65,6 +67,7 @@ class Settings(BaseSettings):
     S3_BUCKET: str = ""
     S3_ACCESS_KEY_ID: str = ""
     S3_SECRET_ACCESS_KEY: str = ""
+    DOCUMENT_MAX_BYTES: int = Field(10_000_000, ge=1)
 
     SENTRY_DSN: str = ""
 
@@ -95,12 +98,18 @@ class Settings(BaseSettings):
                 raise ValueError("FIELD_ENCRYPTION_KEYS must be base64") from None
         if not keys or any(len(key) != 32 for key in keys):
             raise ValueError("FIELD_ENCRYPTION_KEYS needs 32-byte Fernet keys")
+        if len(self.BLIND_INDEX_KEY) < 32:
+            raise ValueError("BLIND_INDEX_KEY must be at least 32 characters")
+        if self.DOCUMENT_MAX_BYTES > self.MAX_BODY_BYTES:
+            raise ValueError("DOCUMENT_MAX_BYTES must fit in MAX_BODY_BYTES")
         if self.EMAIL_PROVIDER == "resend" and not self.RESEND_API_KEY:
             raise ValueError("RESEND_API_KEY is required when EMAIL_PROVIDER=resend")
         if self.is_deployed:
             marker = DEV_SECRET_MARKER
-            if self.JWT_SECRET.startswith(marker) or any(
-                key.startswith(marker.encode()) for key in keys
+            if (
+                self.JWT_SECRET.startswith(marker)
+                or self.BLIND_INDEX_KEY.startswith(marker)
+                or any(key.startswith(marker.encode()) for key in keys)
             ):
                 raise ValueError("Development secrets must not be used when deployed")
             if self.EMAIL_PROVIDER != "resend":

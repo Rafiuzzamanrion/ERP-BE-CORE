@@ -94,6 +94,19 @@ class MembershipRepository(BaseRepository[Membership]):
         )
         return await self.page(statement.order_by(order, Membership.id), query)
 
+    async def active_user_ids(
+        self,
+        *,
+        membership_ids: set[UUID] | None = None,
+        user_ids: set[UUID] | None = None,
+    ) -> set[UUID]:
+        statement = self.query().where(Membership.status == MembershipStatus.ACTIVE)
+        if membership_ids is not None:
+            statement = statement.where(Membership.id.in_(membership_ids))
+        if user_ids is not None:
+            statement = statement.where(Membership.user_id.in_(user_ids))
+        return {membership.user_id for membership in await self.all(statement)}
+
     async def count_seats(self) -> int:
         """Everyone who takes up a place in the plan: active or invited."""
         statement = select(func.count()).select_from(

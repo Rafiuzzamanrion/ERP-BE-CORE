@@ -128,6 +128,7 @@ def test_every_route_is_listed_under_its_module():
     assert tags == {
         "Audit",
         "Auth",
+        "HRM",
         "Health",
         "Notifications",
         "Platform",

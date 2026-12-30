@@ -102,10 +102,15 @@ async def test_invitations_expire_in_every_tenant(client, session):
         assert logs.json()["data"][0]["actor_name"] is None
 
 
-def test_the_worker_runs_them_every_night():
-    nightly = {
+def test_the_worker_runs_them_every_day():
+    daily = {
         job.coroutine.__name__
         for job in worker.WorkerSettings.cron_jobs
         if job.hour is not None
     }
-    assert nightly == {"clean_sign_in_data", "clean_events", "expire_invites"}
+    assert daily == {
+        "clean_sign_in_data",
+        "clean_events",
+        "expire_invites",
+        "remind_expiring_documents",
+    }

@@ -1,5 +1,5 @@
 from base64 import urlsafe_b64encode
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import uuid4
 
 import pytest
@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 from app.core import crypto, sentry
 from app.core.config import Environment, Settings, settings
 from app.core.context import get_context, set_context
+from app.core.csv import build_csv
 from app.core.html import sanitize_html
 from app.core.logger import setup_logging
 from app.core.permissions import Scope, covers, merge_grants
@@ -21,6 +22,7 @@ PRODUCTION = {
     "ENVIRONMENT": "production",
     "JWT_SECRET": "x" * 32,
     "FIELD_ENCRYPTION_KEYS": REAL_KEY,
+    "BLIND_INDEX_KEY": "y" * 32,
     "EMAIL_PROVIDER": "resend",
     "RESEND_API_KEY": "key",
 }
@@ -40,6 +42,9 @@ def test_production_settings_are_accepted():
             "Development secrets",
         ),
         ({"FIELD_ENCRYPTION_KEYS": ""}, "32-byte"),
+        ({"BLIND_INDEX_KEY": "short"}, "BLIND_INDEX_KEY"),
+        ({"BLIND_INDEX_KEY": "dev-only-" + "x" * 32}, "Development secrets"),
+        ({"DOCUMENT_MAX_BYTES": 11 * 1024 * 1024}, "MAX_BODY_BYTES"),
         ({"FIELD_ENCRYPTION_KEYS": "c2hvcnQ="}, "32-byte"),
         ({"FIELD_ENCRYPTION_KEYS": "x"}, "base64"),
         ({"EMAIL_PROVIDER": "smtp"}, "must be resend"),
@@ -111,6 +116,36 @@ def test_field_encryption(monkeypatch):
     crypto._fernet.cache_clear()
     assert crypto.decrypt(stored) == "1990123456789"
     crypto._fernet.cache_clear()
+
+
+def test_a_blind_index_finds_equal_values_without_showing_them():
+    a, b = uuid4(), uuid4()
+    index = crypto.blind_index("nid", "1234567890", a)
+    assert index == crypto.blind_index("nid", "1234567890", a)
+    assert len(index) == 64
+    assert "1234567890" not in index
+    others = {
+        crypto.blind_index("nid", "1234567891", a),
+        crypto.blind_index("passport_number", "1234567890", a),
+        # So two companies cannot find out that they know the same person.
+        crypto.blind_index("nid", "1234567890", b),
+    }
+    assert index not in others
+    assert len(others) == 3
+
+
+def test_csv_opens_in_excel_and_runs_nothing():
+    file = build_csv(
+        ["Name", "Phone"],
+        [["রহিম, মিয়া", "+8801700000000"], ["=1+1", None], ["@x", date(2026, 1, 2)]],
+    )
+    assert file.startswith("\ufeff".encode())
+    assert file.decode("utf-8-sig").splitlines() == [
+        "Name,Phone",
+        '"রহিম, মিয়া",+8801700000000',
+        "'=1+1,",
+        "'@x,2026-01-02",
+    ]
 
 
 def test_the_widest_scope_wins():

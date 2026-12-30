@@ -82,6 +82,14 @@ class MembershipService:
         )
         return await self._present(memberships), total
 
+    async def active_users_with(self, permission_code: str) -> set[UUID]:
+        """The accounts of active members who hold a permission."""
+        holders = await self.rbac.holders_of(permission_code)
+        return await self.memberships.active_user_ids(membership_ids=holders)
+
+    async def active_among(self, user_ids: set[UUID]) -> set[UUID]:
+        return await self.memberships.active_user_ids(user_ids=user_ids)
+
     async def count_seats(self) -> int:
         """How many places of the plan are taken."""
         return await self.memberships.count_seats()

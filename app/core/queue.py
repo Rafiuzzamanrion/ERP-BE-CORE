@@ -51,6 +51,11 @@ def every_night(job, minute: int) -> CronJob:
     return cron(job, hour=2, minute=minute, timeout=NIGHTLY_TIMEOUT)
 
 
+def every_morning(job, hour: int) -> CronJob:
+    """Once a day, in the time zone of the worker."""
+    return cron(job, hour=hour, minute=0, timeout=NIGHTLY_TIMEOUT)
+
+
 async def heartbeat(_ctx: dict) -> None:
     """A cron job, so it stops when jobs stop running, not only when the worker dies."""
     await get_redis().set(HEARTBEAT_KEY, "alive", ex=HEARTBEAT_TTL)

@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo, available_timezones
 
 BUSINESS_TIMEZONE = "Asia/Dhaka"
@@ -10,6 +10,11 @@ def utcnow() -> datetime:
 
 def to_timezone(value: datetime, name: str = BUSINESS_TIMEZONE) -> datetime:
     return value.astimezone(ZoneInfo(name))
+
+
+def today(name: str = BUSINESS_TIMEZONE) -> date:
+    """The date on the calendar there. In UTC it can still be yesterday."""
+    return to_timezone(utcnow(), name).date()
 
 
 def is_timezone(name: str) -> bool:

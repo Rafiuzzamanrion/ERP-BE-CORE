@@ -50,7 +50,7 @@ async def test_connections_can_be_closed_twice():
 async def test_dev_accounts(session):
     for _ in range(2):
         await seed_dev_accounts(session)
-    assert await session.scalar(text("SELECT count(*) FROM users")) == 4
+    assert await session.scalar(text("SELECT count(*) FROM users")) == 6
     assert await session.scalar(text("SELECT count(*) FROM tenants")) == 2
     # Seeding again after tenants exist brings their roles up to date.
     await seeds.seed(session)
@@ -65,6 +65,8 @@ async def test_the_seed_command(monkeypatch):
         return None
 
     monkeypatch.setattr(seeds, "close_connections", nothing)
+    # The sample company has its own tests.
+    monkeypatch.setattr(seeds, "seed_dev_hrm", lambda _session: nothing())
     await seeds.main(dev=False)
     await seeds.main(dev=True)
     monkeypatch.setattr(settings, "ENVIRONMENT", Environment.PRODUCTION)

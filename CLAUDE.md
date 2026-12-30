@@ -84,12 +84,19 @@ tests/                 factories/, unit/, integration/, test_module_boundaries.p
 - Use another module's services, never its models, repositories or routes.
 - A new module adds its permissions to `rbac/constants.py`, its code to `MODULE_REGISTRY`, and `require_module` to its routes.
 
+**HRM (`hrm_core`)**
+- The job of an employee is only in `employee_job_history`. Write rows through `JobService`, never directly.
+- Personal numbers: `EncryptedString`, masked in schemas, shown only by the reveal routes, which audit it. Never log them or put them into events.
+- Files of employees: private bucket, signed links, one audit entry for each link.
+- Lock with `SettingsRepository.lock()` when only one change at a time is safe.
+
 **Events and jobs**
 - Arguments and payloads are ids, never secrets.
 - Handlers use `@with_retries`, `AckPolicy.REJECT_ON_ERROR` and `consume_once`.
 
 **General**
 - Money is whole poisha. Times are UTC. Raise an `AppException` with a stable `code`.
+- Two halves of the tests can run side by side: give the second `TEST_DB` and `TEST_REDIS_DB` of its own.
 - Tests need the Docker services. Coverage stays at 95% or more.
 - Never edit `.env`. Keep `.env.example` in step with `core/config.py`.
 - Never commit.

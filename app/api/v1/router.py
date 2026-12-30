@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.modules.audit.routes.audit_route import router as audit_router
 from app.modules.auth.routes.auth_route import router as auth_router
+from app.modules.hrm_core.routes.hrm_route import router as hrm_router
 from app.modules.notifications.routes.notification_route import (
     router as notification_router,
 )
@@ -26,3 +27,4 @@ router.include_router(platform_notification_router)
 router.include_router(audit_router)
 router.include_router(platform_tenant_router)
 router.include_router(staff_router)
+router.include_router(hrm_router)

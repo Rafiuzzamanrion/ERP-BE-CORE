@@ -18,6 +18,7 @@ SECRET_WORDS = frozenset(
         "otp",
         "nid",
         "tin",
+        "bin",
         "passport",
         "account",
     }
