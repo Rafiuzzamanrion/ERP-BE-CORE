@@ -3,6 +3,7 @@ from datetime import date
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select
+from sqlalchemy.orm import load_only
 
 from app.core.base_repository import BaseRepository, sort_by
 from app.core.tenancy import current_tenant_id
@@ -17,7 +18,7 @@ from app.modules.hrm_core.schemas.employee_schema import EmployeeFilter
 from app.modules.hrm_core.services.reporting_rules import Line
 
 
-def _shown_on(day: date) -> ColumnElement[bool]:
+def shown_on(day: date) -> ColumnElement[bool]:
     """The one row per employee that `job_history_rules.shown_on` picks."""
     return and_(
         or_(EmployeeJob.effective_from <= day, EmployeeJob.reason == JobReason.HIRE),
@@ -44,6 +45,19 @@ class EmployeeRepository(BaseRepository[Employee]):
         rows = await self.all(self.query().where(Employee.id.in_(wanted)))
         return {row.id: row for row in rows}
 
+    async def identities(self) -> list[Employee]:
+        """What must be unique, of everybody. Reads no encrypted column."""
+        return await self.all(
+            self.query().options(
+                load_only(
+                    Employee.employee_code,
+                    Employee.work_email,
+                    Employee.nid_index,
+                    raiseload=True,
+                )
+            )
+        )
+
     async def has_code(self, code: str) -> bool:
         statement = self.query().where(Employee.employee_code == code)
         return await self.session.scalar(statement) is not None
@@ -60,7 +74,7 @@ class EmployeeRepository(BaseRepository[Employee]):
         full_name = func.concat_ws(" ", Employee.first_name, Employee.last_name)
         statement = self.query().join(
             EmployeeJob,
-            and_(EmployeeJob.employee_id == Employee.id, _shown_on(today)),
+            and_(EmployeeJob.employee_id == Employee.id, shown_on(today)),
         )
         if only_ids is not None:
             statement = statement.where(Employee.id.in_(only_ids))
@@ -116,7 +130,7 @@ class JobRepository(BaseRepository[EmployeeJob]):
         self, today: date, employee_ids: Iterable[UUID] | None = None
     ) -> dict[UUID, EmployeeJob]:
         """Today's job of each employee, or the first one of who has yet to join."""
-        statement = self.query().where(_shown_on(today))
+        statement = self.query().where(shown_on(today))
         if employee_ids is not None:
             statement = statement.where(EmployeeJob.employee_id.in_(list(employee_ids)))
         return {job.employee_id: job for job in await self.all(statement)}

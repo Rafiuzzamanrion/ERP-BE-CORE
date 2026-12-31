@@ -8,7 +8,12 @@ from app.core.responses import ApiResponse, PaginatedResponse
 from app.core.types import InputModel
 from app.integrations.storage.images import store_image
 from app.modules.auth.dependencies.auth_dependency import require_permissions
-from app.modules.hrm_core.constants import ORG_MANAGE, ORG_READ, OrgKind
+from app.modules.hrm_core.constants import (
+    ORG_MANAGE,
+    ORG_READ,
+    SENSITIVE_READ,
+    OrgKind,
+)
 from app.modules.hrm_core.dependencies.hrm_dependency import (
     OrganizationServiceDep,
     ReportingServiceDep,
@@ -23,6 +28,7 @@ from app.modules.hrm_core.schemas.organization_schema import (
     DepartmentPublic,
     DesignationInput,
     DesignationPublic,
+    EntityNumberInput,
     GradeInput,
     GradePublic,
     LegalEntityInput,
@@ -64,6 +70,17 @@ async def remove_legal_entity_logo(
 ) -> ApiResponse[LegalEntityPublic]:
     row = await service.set_logo(row_id, None)
     return ApiResponse(message="Logo removed", data=row)
+
+
+@router.post(
+    "/legal-entities/{row_id}/clear-number",
+    dependencies=[Depends(require_permissions(ORG_MANAGE, SENSITIVE_READ))],
+)
+async def clear_legal_entity_number(
+    row_id: UUID, data: EntityNumberInput, service: OrganizationServiceDep
+) -> ApiResponse[LegalEntityPublic]:
+    row = await service.clear_number(row_id, data.field)
+    return ApiResponse(message="Number cleared", data=row)
 
 
 def _add_routes[I: InputModel, P](

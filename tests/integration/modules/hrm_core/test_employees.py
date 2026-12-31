@@ -6,6 +6,7 @@ from sqlalchemy import text
 from app.core.tenancy import set_tenant
 from app.core.timezone import today
 from app.modules.hrm_core.models.employee_model import Employee
+from tests.factories import HRM_SETTINGS
 
 NID = "0000001234"
 LATER = str(today() + timedelta(days=30))
@@ -49,10 +50,7 @@ async def test_a_code_is_never_used_again(call, acme):
 
 async def test_a_code_that_somebody_has_is_skipped(call, acme):
     await acme.hire()
-    pattern = {
-        "employee_code_pattern": "EMP-000{seq}",
-        "email_document_reminders": False,
-    }
+    pattern = HRM_SETTINGS | {"employee_code_pattern": "EMP-000{seq}"}
     # EMP-0002 comes next either way; going back to 1 is not possible.
     assert (await call(acme.owner, "PUT", "/settings", pattern))["success"]
     assert (await acme.hire())["employee_code"] == "EMP-0002"
@@ -168,6 +166,32 @@ async def test_personal_numbers_are_masked_and_every_look_is_audited(
         await session.execute(text("SELECT nid, nid_index, tin FROM employees"))
     ).one()
     assert all(value != NID for value in raw)
+
+
+async def test_a_saved_number_is_cleared_only_by_its_own_action(call, acme, audited):
+    person = await acme.hire(nid=NID, tin="000000005678")
+    path = f"/employees/{person['id']}"
+    # An empty field of a form means "keep it": the number came back masked.
+    kept = await call(acme.owner, "PATCH", path, {"nid": None, "first_name": "Karim"})
+    assert kept["data"]["nid"] == "•••• 1234"
+
+    body = {"field": "nid"}
+    officer = await acme.member("hr_officer")
+    refused = await call(officer, "POST", f"{path}/clear-number", body)
+    assert refused["code"] == "FORBIDDEN"
+
+    cleared = await call(acme.owner, "POST", f"{path}/clear-number", body)
+    assert cleared["data"]["nid"] is None
+    assert cleared["data"]["tin"] == "•••• 5678"
+    again = await call(acme.owner, "POST", f"{path}/clear-number", body)
+    assert again["success"]
+    entries = await audited(acme.owner, "hrm.employee.number.clear")
+    assert [entry["entity_id"] for entry in entries] == [person["id"]]
+    assert "nid" in str(entries[0]["changes"])
+    assert "1234" not in str(entries[0]["changes"])
+    # The blind index is gone too, so the number no longer finds the person.
+    found = await call(acme.owner, "GET", f"/employees?search={NID}")
+    assert found["data"] == []
 
 
 async def test_a_change_of_a_number_is_logged_without_the_number(call, acme, audited):

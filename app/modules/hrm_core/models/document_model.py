@@ -6,8 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base_model import Base
 from app.core.crypto import EncryptedString
-from app.core.tenancy import TenantMixin
-from app.modules.hrm_core.models.columns import tenant_ref
+from app.core.tenancy import TenantMixin, tenant_ref
 
 
 class DocumentType(TenantMixin, Base):

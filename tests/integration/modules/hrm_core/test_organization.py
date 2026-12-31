@@ -108,10 +108,10 @@ async def test_tax_numbers_come_back_masked(call, acme, audited, session):
     body = {"name": "Acme Ltd", "tin": "000000001234", "bin": "0000000019999"}
     saved = (await call(acme.owner, "PUT", f"/legal-entities/{entity}", body))["data"]
     assert (saved["tin"], saved["bin"]) == ("•••• 1234", "•••• 9999")
-    # A field that is left out keeps its value. Null clears it.
+    # Left out or empty keeps the value: the form got it masked.
     body = {"name": "Acme Ltd", "bin": None}
     saved = (await call(acme.owner, "PUT", f"/legal-entities/{entity}", body))["data"]
-    assert (saved["tin"], saved["bin"]) == ("•••• 1234", None)
+    assert (saved["tin"], saved["bin"]) == ("•••• 1234", "•••• 9999")
     entries = await audited(acme.owner, "hrm.legal_entity.update")
     assert "000000001234" not in str(entries)
     await set_tenant(session, acme.owner.tenant_id)
@@ -119,6 +119,20 @@ async def test_tax_numbers_come_back_masked(call, acme, audited, session):
 
     raw = await session.scalar(text("SELECT tin FROM legal_entities"))
     assert "1234" not in raw or len(raw) > 60
+
+
+async def test_a_tax_number_is_cleared_by_its_own_action(call, acme, audited):
+    path = f"/legal-entities/{acme.refs['legal_entity_id']}"
+    body = {"name": "Acme Ltd", "tin": "000000001234", "bin": "0000000019999"}
+    await call(acme.owner, "PUT", path, body)
+    payroll = await acme.member("payroll_officer")
+    refused = await call(payroll, "POST", f"{path}/clear-number", {"field": "bin"})
+    assert refused["code"] == "FORBIDDEN"
+    cleared = await call(acme.owner, "POST", f"{path}/clear-number", {"field": "bin"})
+    assert (cleared["data"]["tin"], cleared["data"]["bin"]) == ("•••• 1234", None)
+    [entry] = await audited(acme.owner, "hrm.legal_entity.number.clear")
+    assert "bin" in str(entry["changes"])
+    assert "9999" not in str(entry["changes"])
 
 
 async def test_another_legal_entity_becomes_the_default(call, acme):

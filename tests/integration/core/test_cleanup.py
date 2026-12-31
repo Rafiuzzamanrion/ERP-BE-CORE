@@ -113,4 +113,7 @@ def test_the_worker_runs_them_every_day():
         "clean_events",
         "expire_invites",
         "remind_expiring_documents",
+        "remind_due_lifecycle",
+        "apply_lifecycle_actions",
+        "clean_employee_imports",
     }

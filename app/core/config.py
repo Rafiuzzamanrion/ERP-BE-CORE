@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     S3_ACCESS_KEY_ID: str = ""
     S3_SECRET_ACCESS_KEY: str = ""
     DOCUMENT_MAX_BYTES: int = Field(10_000_000, ge=1)
+    # Files that employees are imported from
+    IMPORT_MAX_BYTES: int = Field(5_000_000, ge=1)
+    IMPORT_MAX_ROWS: int = Field(2000, ge=1, le=10_000)
+    IMPORT_RETENTION_DAYS: int = Field(30, ge=1)
 
     SENTRY_DSN: str = ""
 
@@ -100,8 +104,10 @@ class Settings(BaseSettings):
             raise ValueError("FIELD_ENCRYPTION_KEYS needs 32-byte Fernet keys")
         if len(self.BLIND_INDEX_KEY) < 32:
             raise ValueError("BLIND_INDEX_KEY must be at least 32 characters")
-        if self.DOCUMENT_MAX_BYTES > self.MAX_BODY_BYTES:
-            raise ValueError("DOCUMENT_MAX_BYTES must fit in MAX_BODY_BYTES")
+        if max(self.DOCUMENT_MAX_BYTES, self.IMPORT_MAX_BYTES) > self.MAX_BODY_BYTES:
+            raise ValueError(
+                "DOCUMENT_MAX_BYTES and IMPORT_MAX_BYTES must fit in MAX_BODY_BYTES"
+            )
         if self.EMAIL_PROVIDER == "resend" and not self.RESEND_API_KEY:
             raise ValueError("RESEND_API_KEY is required when EMAIL_PROVIDER=resend")
         if self.is_deployed:

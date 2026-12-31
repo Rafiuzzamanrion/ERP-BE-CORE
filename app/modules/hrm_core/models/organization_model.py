@@ -6,9 +6,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base_model import Base
 from app.core.crypto import EncryptedString
-from app.core.tenancy import TenantMixin
+from app.core.tenancy import TenantMixin, tenant_ref
 from app.core.timezone import BUSINESS_TIMEZONE
-from app.modules.hrm_core.models.columns import tenant_ref
+from app.modules.hrm_core.constants import (
+    CONFIRMATION_REMINDER_DAYS,
+    CONTRACT_REMINDER_DAYS,
+    DEFAULT_PROBATION_EXTENSION_MONTHS,
+    DEFAULT_PROBATION_MONTHS,
+)
 
 
 class _OrgUnit(TenantMixin):
@@ -130,3 +135,14 @@ class HrmSettings(TenantMixin, Base):
     # Only ever goes up, so a code is never used twice.
     next_employee_number: Mapped[int] = mapped_column(default=1)
     email_document_reminders: Mapped[bool] = mapped_column(default=False)
+    probation_months: Mapped[int] = mapped_column(default=DEFAULT_PROBATION_MONTHS)
+    # How much longer probation can last after those months.
+    probation_extension_months: Mapped[int] = mapped_column(
+        default=DEFAULT_PROBATION_EXTENSION_MONTHS
+    )
+    confirmation_reminder_days: Mapped[list] = mapped_column(
+        default=lambda: list(CONFIRMATION_REMINDER_DAYS)
+    )
+    contract_reminder_days: Mapped[list] = mapped_column(
+        default=lambda: list(CONTRACT_REMINDER_DAYS)
+    )

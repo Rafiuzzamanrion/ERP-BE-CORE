@@ -10,6 +10,7 @@ from app.core.text import slugify
 from app.core.timezone import utcnow
 from app.integrations.storage.cloudinary import StoredImage
 from app.integrations.storage.images import swap_image
+from app.modules.approvals.services.workflow_service import WorkflowService
 from app.modules.audit.services.audit_service import AuditService
 from app.modules.hrm_core.services.organization_service import OrganizationService
 from app.modules.rbac.services.rbac_service import RbacService
@@ -268,6 +269,7 @@ class TenantService:
             await self.rbac.ensure_system_roles(None)
             for module in await self.modules.list_for(tenant.id):
                 await self.rbac.ensure_system_roles(module.module_code)
+                await WorkflowService(self.session).ensure_defaults(module.module_code)
             await OrganizationService(self.session).ensure_defaults(tenant.name)
         await set_tenant(self.session, None)
 
@@ -313,6 +315,7 @@ class TenantService:
         module.valid_until = valid_until
         await self.modules.add(module)
         await self.rbac.ensure_system_roles(code)
+        await WorkflowService(self.session).ensure_defaults(code)
         return module
 
     async def _set_status(

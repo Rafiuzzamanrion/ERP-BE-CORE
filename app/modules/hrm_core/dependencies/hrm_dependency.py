@@ -8,12 +8,14 @@ from fastapi import Depends
 
 from app.core.dependencies import DbSession
 from app.modules.auth.dependencies.auth_dependency import CurrentTenant
-from app.modules.hrm_core.constants import DOCUMENT_READ, EMPLOYEE_READ
+from app.modules.hrm_core.constants import DOCUMENT_READ, EMPLOYEE_READ, LIFECYCLE_READ
 from app.modules.hrm_core.models.document_model import EmployeeDocument
 from app.modules.hrm_core.models.employee_model import Employee
 from app.modules.hrm_core.services.document_service import DocumentService
 from app.modules.hrm_core.services.employee_service import EmployeeService
+from app.modules.hrm_core.services.import_service import ImportService
 from app.modules.hrm_core.services.job_service import JobService
+from app.modules.hrm_core.services.lifecycle_service import LifecycleService
 from app.modules.hrm_core.services.organization_service import OrganizationService
 from app.modules.hrm_core.services.reporting_service import ReportingService
 from app.modules.hrm_core.services.settings_service import HrmSettingsService
@@ -39,6 +41,14 @@ def _get_settings(session: DbSession) -> HrmSettingsService:
     return HrmSettingsService(session)
 
 
+def _get_imports(session: DbSession) -> ImportService:
+    return ImportService(session)
+
+
+def _get_lifecycle(session: DbSession) -> LifecycleService:
+    return LifecycleService(session)
+
+
 def _get_documents(session: DbSession) -> DocumentService:
     return DocumentService(session)
 
@@ -48,6 +58,8 @@ ReportingServiceDep = Annotated[ReportingService, Depends(_get_reporting)]
 EmployeeServiceDep = Annotated[EmployeeService, Depends(_get_employees)]
 JobServiceDep = Annotated[JobService, Depends(_get_jobs)]
 HrmSettingsServiceDep = Annotated[HrmSettingsService, Depends(_get_settings)]
+ImportServiceDep = Annotated[ImportService, Depends(_get_imports)]
+LifecycleServiceDep = Annotated[LifecycleService, Depends(_get_lifecycle)]
 DocumentServiceDep = Annotated[DocumentService, Depends(_get_documents)]
 
 
@@ -80,5 +92,6 @@ async def _document(
 
 VisibleEmployee = Annotated[Employee, Depends(_visible(EMPLOYEE_READ))]
 EmployeeOfDocuments = Annotated[Employee, Depends(_visible(DOCUMENT_READ))]
+EmployeeOfLifecycle = Annotated[Employee, Depends(_visible(LIFECYCLE_READ))]
 EditableEmployee = Annotated[Employee, Depends(_editable)]
 VisibleDocument = Annotated[EmployeeDocument, Depends(_document)]

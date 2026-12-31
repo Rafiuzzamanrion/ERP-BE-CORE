@@ -36,7 +36,7 @@ from app.modules.hrm_core.schemas.employee_schema import (
     EmployeeUpdate,
     JobChange,
     JobHistoryRow,
-    RevealInput,
+    NumberInput,
 )
 
 router = APIRouter(prefix="/employees")
@@ -121,11 +121,22 @@ async def remove_employee_photo(
     dependencies=[Depends(require_permissions(EMPLOYEE_READ, SENSITIVE_READ))],
 )
 async def reveal_number(
-    data: RevealInput, employee: VisibleEmployee, service: EmployeeServiceDep
+    data: NumberInput, employee: VisibleEmployee, service: EmployeeServiceDep
 ) -> ApiResponse[Revealed]:
     """One full number. Each time is an entry in the audit log."""
     value = await service.reveal(employee, data.field)
     return ApiResponse(data=Revealed(value=value))
+
+
+@router.post(
+    "/{employee_id}/clear-number",
+    dependencies=[Depends(require_permissions(EMPLOYEE_UPDATE, SENSITIVE_READ))],
+)
+async def clear_number(
+    data: NumberInput, employee: EditableEmployee, service: EmployeeServiceDep
+) -> ApiResponse[EmployeePublic]:
+    updated = await service.clear_number(employee, data.field)
+    return ApiResponse(message="Number cleared", data=updated)
 
 
 @router.get("/{employee_id}/job-history", dependencies=[can_read])

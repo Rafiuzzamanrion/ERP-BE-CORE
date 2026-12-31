@@ -1,3 +1,4 @@
+from collections.abc import Container
 from datetime import date
 from uuid import UUID
 
@@ -5,11 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings as app_settings
 from app.core.database import transaction
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import FieldsError, NotFoundError
 from app.core.timezone import today, utcnow
 from app.modules.audit.services.audit_service import AuditService
 from app.modules.hrm_core.constants import CustomFieldType
-from app.modules.hrm_core.exceptions import AlreadyExistsError, FieldsError
+from app.modules.hrm_core.exceptions import AlreadyExistsError
 from app.modules.hrm_core.models.document_model import DocumentType
 from app.modules.hrm_core.models.employee_model import CustomField
 from app.modules.hrm_core.repositories.document_repository import (
@@ -50,8 +51,7 @@ class HrmSettingsService:
             settings = await self.settings.read()
         code, _ = await self._free_code(settings, today())
         return HrmSettingsPublic(
-            employee_code_pattern=settings.employee_code_pattern,
-            email_document_reminders=settings.email_document_reminders,
+            **{name: getattr(settings, name) for name in HrmSettingsInput.model_fields},
             next_employee_code=code,
             document_max_bytes=app_settings.DOCUMENT_MAX_BYTES,
         )
@@ -62,18 +62,25 @@ class HrmSettingsService:
             await self._change(settings, data.model_dump(), "settings", None)
         return await self.read()
 
-    async def take_code(self, joined: date) -> str:
-        """The next free code. Call it inside a transaction: it locks the settings."""
+    async def take_code(
+        self, joined: date, reserved: Container[str] = frozenset()
+    ) -> str:
+        """The next free code. Call it inside a transaction: it locks the settings.
+
+        `reserved` has codes in lower case that others are about to get.
+        """
         settings = await self.settings.lock()
-        code, number = await self._free_code(settings, joined)
+        code, number = await self._free_code(settings, joined, reserved)
         settings.next_employee_number = number + 1
         return code
 
-    async def _free_code(self, settings, joined: date) -> tuple[str, int]:
+    async def _free_code(
+        self, settings, joined: date, reserved: Container[str] = frozenset()
+    ) -> tuple[str, int]:
         number = settings.next_employee_number
-        while await self.employees.has_code(
+        while (
             code := render(settings.employee_code_pattern, number, joined)
-        ):
+        ).casefold() in reserved or await self.employees.has_code(code):
             number += 1
         return code, number
 

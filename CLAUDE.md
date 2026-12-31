@@ -89,6 +89,11 @@ tests/                 factories/, unit/, integration/, test_module_boundaries.p
 - Personal numbers: `EncryptedString`, masked in schemas, shown only by the reveal routes, which audit it. Never log them or put them into events.
 - Files of employees: private bucket, signed links, one audit entry for each link.
 - Lock with `SettingsRepository.lock()` when only one change at a time is safe.
+- Promotions, transfers and the like go through `LifecycleService`, never straight to the job history.
+
+**Approvals (`approvals`)**
+- Anything that needs approval registers a `SubjectType` in `app/startup.py`, calls `ApprovalService.submit`, and listens to `approvals.request.*`. `approvals` never imports the module that asks.
+- Never treat a missing workflow or approver as a yes.
 
 **Events and jobs**
 - Arguments and payloads are ids, never secrets.

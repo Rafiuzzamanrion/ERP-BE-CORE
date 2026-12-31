@@ -126,6 +126,7 @@ def test_every_route_is_listed_under_its_module():
         for tag in operation.get("tags", ["(none)"])
     }
     assert tags == {
+        "Approvals",
         "Audit",
         "Auth",
         "HRM",

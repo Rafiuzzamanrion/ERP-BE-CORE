@@ -26,7 +26,7 @@ class OrgQuery(StateQuery):
 
 
 class LegalEntityInput(InputModel):
-    """`tin` and `bin` that are left out keep their value: they come back masked."""
+    """`tin` and `bin` that are empty keep their value: they come back masked."""
 
     name: Name
     short_name: optional_text(40) = None
@@ -34,6 +34,10 @@ class LegalEntityInput(InputModel):
     bin: Bin = None
     address: Address | None = None
     is_default: bool | None = None
+
+
+class EntityNumberInput(InputModel):
+    field: Literal["tin", "bin"]
 
 
 class BranchInput(InputModel):

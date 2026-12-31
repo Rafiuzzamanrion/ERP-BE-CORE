@@ -87,6 +87,13 @@ class MembershipService:
         holders = await self.rbac.holders_of(permission_code)
         return await self.memberships.active_user_ids(membership_ids=holders)
 
+    async def active_users_in_role(self, role_id: UUID) -> set[UUID]:
+        members = await self.rbac.members_with(role_id)
+        return await self.memberships.active_user_ids(membership_ids=members)
+
+    async def all_active(self) -> set[UUID]:
+        return await self.memberships.active_user_ids()
+
     async def active_among(self, user_ids: set[UUID]) -> set[UUID]:
         return await self.memberships.active_user_ids(user_ids=user_ids)
 

@@ -78,7 +78,8 @@ DESIGNATIONS = {  # The grade of each.
     "Office assistant": "G5",
 }
 # First and last name, designation, department, manager, days since the first day.
-# Dhaka, permanent and active, unless the lists below say otherwise.
+# Dhaka, permanent and active, unless the lists below say otherwise. The probation of
+# Yasmin and the contract of Zahid end soon, so that "Due soon" has something to show.
 PEOPLE = [
     ("Dev", "Owner", "Managing director", "MGT", None, 2900),
     ("Harun", "Sample", "HR manager", "HR", "Dev Owner", 2100),
@@ -101,7 +102,7 @@ PEOPLE = [
     ("Tuhin", "Sample", "Team lead", "SAL", "Salma Sample", 1100),
     ("Uzzal", "Sample", "Sales executive", "SAL", "Tuhin Sample", 500),
     ("Wahida", "Sample", "Sales executive", "SAL", "Tuhin Sample", 340),
-    ("Yasmin", "Sample", "Sales executive", "SAL", "Tuhin Sample", 75),
+    ("Yasmin", "Sample", "Sales executive", "SAL", "Tuhin Sample", 160),
     ("Zahid", "Sample", "Sales executive", "SAL", "Salma Sample", 150),
     ("Babul", "Sample", "Office assistant", "MGT", "Harun Sample", 1700),
     ("Chameli", "Sample", "Office assistant", "MGT", "Harun Sample", -14),
@@ -125,7 +126,7 @@ DOCUMENTS = [  # Whose, type, title, number, days until it expires.
     ("Imran Sample", "Passport", "Passport", "TEST00010", -12),
     ("Jui Sample", "Photo ID card", "Office ID card", None, 5),
     ("Tania Sample", "Passport", "Passport", "TEST00008", 25),
-    ("Zahid Sample", "Contract", "Contract", None, 215),
+    ("Zahid Sample", "Contract", "Contract", None, 45),
 ]
 
 
@@ -277,7 +278,7 @@ async def _people(
                 tin=f"9990000000{number:02}",
                 join_date=day - timedelta(days=days),
                 status=status,
-                contract_end_date=day + timedelta(days=215)
+                contract_end_date=day + timedelta(days=45)
                 if OTHER_TYPES.get(first_name) is EmploymentType.CONTRACT
                 else None,
                 job=JobInput(

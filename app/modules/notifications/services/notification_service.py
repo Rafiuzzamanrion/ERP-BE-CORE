@@ -55,6 +55,12 @@ class NotificationService:
             )
         return notification
 
+    async def get(self, notification_id: UUID) -> Notification | PlatformNotification:
+        notification = await self.notifications.get(notification_id)
+        if notification is None:
+            raise NotFoundError
+        return notification
+
     async def list_for(
         self, user_id: UUID, query: NotificationListQuery
     ) -> tuple[list[Notification | PlatformNotification], int]:

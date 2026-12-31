@@ -48,3 +48,14 @@ class RateLimitedError(AppException):
     status_code = 429
     code = "RATE_LIMITED"
     message = "Too many requests. Please try again later."
+
+
+class FieldsError(AppException):
+    """The same shape as a refused request body, for checks that need the database."""
+
+    status_code = 422
+    code = "VALIDATION_ERROR"
+    message = "Validation failed"
+
+    def __init__(self, errors: dict[str, str]):
+        super().__init__(errors=[{"field": k, "message": v} for k, v in errors.items()])

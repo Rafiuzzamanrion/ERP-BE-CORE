@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.context import get_context
 from app.core.database import transaction
+from app.core.exceptions import FieldsError
 from app.core.permissions import Scope
 from app.core.tenancy import current_tenant_id
 from app.core.timezone import today, utcnow
@@ -19,9 +20,9 @@ from app.modules.hrm_core.exceptions import (
     DocumentReplacedError,
     DocumentTooLargeError,
     EmployeeNotFoundError,
-    FieldsError,
     InvalidDocumentError,
     InvalidReferenceError,
+    NumberRequiredError,
 )
 from app.modules.hrm_core.models.document_model import DocumentType, EmployeeDocument
 from app.modules.hrm_core.models.employee_model import Employee
@@ -123,6 +124,19 @@ class DocumentService:
                 before=before,
                 after={"archived_at": document.archived_at},
             )
+        return (await self._present([document]))[0]
+
+    async def clear_number(self, document: EmployeeDocument) -> DocumentPublic:
+        async with transaction(self.session):
+            kind = await self.types.get(document.document_type_id)
+            if kind.requires_number:
+                raise NumberRequiredError
+            if document.number is not None:
+                document.number = None
+                await self.session.flush()
+                await self._record(
+                    "number.clear", document, after={"title": document.title}
+                )
         return (await self._present([document]))[0]
 
     async def _store(

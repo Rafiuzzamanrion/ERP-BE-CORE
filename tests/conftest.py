@@ -95,13 +95,22 @@ def outbox(monkeypatch) -> list[EmailMessage]:
 @pytest.fixture(autouse=True)
 def jobs(monkeypatch) -> list[str]:
     """Run jobs at once instead of queueing them, and note their names."""
-    functions = {function.__name__: function for function in WorkerSettings.functions}
+    functions = {
+        # A long job is wrapped, with its name and its time limit.
+        getattr(f, "name", None) or f.__name__: getattr(f, "coroutine", f)
+        for f in WorkerSettings.functions
+    }
     ran: list[str] = []
 
     async def run_now(name: str, *args) -> None:
         ran.append(name)
         await functions[name]({}, *args)
 
-    for module in ("auth_service", "two_factor_service"):
-        monkeypatch.setattr(f"app.modules.auth.services.{module}.enqueue_job", run_now)
+    for service in (
+        "auth.services.auth_service",
+        "auth.services.two_factor_service",
+        "approvals.services.approval_service",
+        "hrm_core.services.import_service",
+    ):
+        monkeypatch.setattr(f"app.modules.{service}.enqueue_job", run_now)
     return ran

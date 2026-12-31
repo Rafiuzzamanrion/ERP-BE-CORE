@@ -113,7 +113,14 @@ async def test_employees_do_not_see_users(client, owner):
     employee = await create_member(owner.tenant_id, "employee")
     assert (await call(client, employee, "GET")).json()["code"] == "FORBIDDEN"
     me = await client.get("/api/v1/auth/me", headers=employee.headers)
-    assert me.json()["data"]["permissions"] == {
-        "hrm.document.read": "own",
-        "hrm.employee.read": "own",
-    }
+    assert me.json()["data"]["permissions"] == dict.fromkeys(
+        (
+            "approvals.delegation.manage",
+            "approvals.request.read",
+            "approvals.task.decide",
+            "hrm.document.read",
+            "hrm.employee.read",
+            "hrm.lifecycle.read",
+        ),
+        "own",
+    )

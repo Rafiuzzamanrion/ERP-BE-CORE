@@ -15,6 +15,15 @@ from app.modules.users.services.membership_service import MembershipService
 from app.modules.users.services.user_service import UserService
 
 PASSWORD = "correct horse battery"
+# The defaults of a new company, as PUT /hrm/settings wants them: all at once.
+HRM_SETTINGS = {
+    "employee_code_pattern": "EMP-{seq:04}",
+    "email_document_reminders": False,
+    "probation_months": 6,
+    "probation_extension_months": 3,
+    "confirmation_reminder_days": [30, 7],
+    "contract_reminder_days": [60, 30, 7],
+}
 _number = count(1)
 
 

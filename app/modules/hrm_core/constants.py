@@ -13,6 +13,10 @@ SENSITIVE_READ = "hrm.employee.sensitive.read"
 DOCUMENT_READ = "hrm.document.read"
 DOCUMENT_MANAGE = "hrm.document.manage"
 SETTINGS_MANAGE = "hrm.settings.manage"
+LIFECYCLE_REQUEST = "hrm.lifecycle.request"
+LIFECYCLE_READ = "hrm.lifecycle.read"
+LIFECYCLE_MANAGE = "hrm.lifecycle.manage"
+EMPLOYEE_IMPORT = "hrm.employee.import"
 
 PERMISSIONS = [
     PermissionDef(ORG_READ, "See branches, departments, job titles and the org chart"),
@@ -24,10 +28,26 @@ PERMISSIONS = [
     PermissionDef(DOCUMENT_READ, "See employees' documents", tuple(Scope)),
     PermissionDef(DOCUMENT_MANAGE, "Add, replace and archive employees' documents"),
     PermissionDef(SETTINGS_MANAGE, "Change the settings of HRM"),
+    PermissionDef(
+        LIFECYCLE_REQUEST,
+        "Ask for promotions, transfers and confirmations",
+        (Scope.TEAM, Scope.ALL),
+    ),
+    PermissionDef(LIFECYCLE_READ, "See promotions and transfers", tuple(Scope)),
+    PermissionDef(LIFECYCLE_MANAGE, "Cancel promotions, transfers and confirmations"),
+    PermissionDef(EMPLOYEE_IMPORT, "Import employees from a file"),
 ]
 
 DEFAULT_CODE_PATTERN = "EMP-{seq:04}"
 DEFAULT_REMINDER_DAYS = (30, 7, 0)
+# Statutory values, not checked by a lawyer yet (decision 24). They will come from the
+# rule sets (HRM-LAW-01).
+DEFAULT_PROBATION_MONTHS = 6
+DEFAULT_PROBATION_EXTENSION_MONTHS = 3
+CONFIRMATION_REMINDER_DAYS = (30, 7)
+CONTRACT_REMINDER_DAYS = (60, 30, 7)
+# How far ahead the page looks for confirmations and contracts.
+DUE_SOON_DAYS = 60
 HEAD_OFFICE = ("Head office", "HO")
 
 # Name, needs a number, needs an expiry date.
@@ -95,7 +115,7 @@ class EmployeeStatus(StrEnum):
     ONBOARDING = "onboarding"
     PROBATION = "probation"
     ACTIVE = "active"
-    # These two come with the lifecycle actions (HRM-EMP-04, HRM-EXIT-01).
+    # These two come with leaving the company (HRM-EXIT-01).
     NOTICE = "notice"
     SEPARATED = "separated"
 
@@ -112,8 +132,51 @@ class EmploymentType(StrEnum):
 class JobReason(StrEnum):
     HIRE = "hire"
     CORRECTION = "correction"
-    # Planned for a later day. HRM-EMP-04 adds promotion, transfer and the others.
+    # Planned for a later day.
     CHANGE = "change"
+    # The lifecycle actions, under the same names.
+    CONFIRMATION = "confirmation"
+    PROBATION_EXTENSION = "probation_extension"
+    PROMOTION = "promotion"
+    TRANSFER = "transfer"
+    GRADE_CHANGE = "grade_change"
+    EMPLOYMENT_TYPE_CHANGE = "employment_type_change"
+    CONTRACT_RENEWAL = "contract_renewal"
+
+
+class LifecycleType(StrEnum):
+    """A change that needs approval. A pay rise comes with payroll."""
+
+    CONFIRMATION = "confirmation"
+    PROBATION_EXTENSION = "probation_extension"
+    PROMOTION = "promotion"
+    TRANSFER = "transfer"
+    GRADE_CHANGE = "grade_change"
+    EMPLOYMENT_TYPE_CHANGE = "employment_type_change"
+    CONTRACT_RENEWAL = "contract_renewal"
+
+
+class LifecycleStatus(StrEnum):
+    DRAFT = "draft"
+    PENDING_APPROVAL = "pending_approval"
+    # Waits for its day.
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+    APPLIED = "applied"
+
+
+class ImportStatus(StrEnum):
+    UPLOADED = "uploaded"
+    VALIDATED = "validated"
+    IMPORTING = "importing"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class DueKind(StrEnum):
+    CONFIRMATION = "confirmation"
+    CONTRACT = "contract"
 
 
 class CustomFieldType(StrEnum):

@@ -39,6 +39,16 @@ async def upload_file(key: str, content: bytes, content_type: str) -> None:
     )
 
 
+async def download_file(key: str) -> bytes:
+    """For files that the app itself reads. Browsers get a `signed_url`."""
+
+    def download() -> bytes:
+        answer = _client().get_object(Bucket=settings.S3_BUCKET, Key=key)
+        return answer["Body"].read()
+
+    return await asyncio.to_thread(download)
+
+
 async def delete_file(key: str) -> None:
     await asyncio.to_thread(_client().delete_object, Bucket=settings.S3_BUCKET, Key=key)
 

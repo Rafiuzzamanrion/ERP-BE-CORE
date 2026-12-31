@@ -103,6 +103,19 @@ async def reveal_document_number(
 
 
 @router.post(
+    "/documents/{document_id}/clear-number",
+    dependencies=[
+        Depends(require_permissions(DOCUMENT_READ, DOCUMENT_MANAGE, SENSITIVE_READ))
+    ],
+)
+async def clear_document_number(
+    document: VisibleDocument, service: DocumentServiceDep
+) -> ApiResponse[DocumentPublic]:
+    row = await service.clear_number(document)
+    return ApiResponse(message="Number cleared", data=row)
+
+
+@router.post(
     "/documents/{document_id}/replace",
     status_code=status.HTTP_201_CREATED,
     dependencies=[can_manage],

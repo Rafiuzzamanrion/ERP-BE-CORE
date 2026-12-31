@@ -6,7 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base_model import Base, enum_type
 from app.core.crypto import EncryptedString
-from app.core.tenancy import TenantMixin
+from app.core.tenancy import TenantMixin, tenant_ref
 from app.modules.hrm_core.constants import (
     BloodGroup,
     CustomFieldType,
@@ -17,7 +17,6 @@ from app.modules.hrm_core.constants import (
     JobReason,
     MaritalStatus,
 )
-from app.modules.hrm_core.models.columns import tenant_ref
 
 
 class Employee(TenantMixin, Base):
@@ -67,6 +66,7 @@ class Employee(TenantMixin, Base):
     permanent_address: Mapped[dict | None]
     join_date: Mapped[date]
     status: Mapped[EmployeeStatus] = mapped_column(enum_type(EmployeeStatus, "status"))
+    probation_end_date: Mapped[date | None]
     contract_end_date: Mapped[date | None]
     custom: Mapped[dict]
 

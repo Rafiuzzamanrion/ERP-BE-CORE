@@ -7,6 +7,7 @@ from app.core.timezone import today
 from app.jobs.hrm_jobs import remind_expiring_documents
 from app.modules.hrm_core.services.document_service import DocumentService
 from app.modules.tenants.services.tenant_service import TenantService
+from tests.factories import HRM_SETTINGS
 
 PDF = b"%PDF-1.7 test"
 TODAY = today()
@@ -135,6 +136,23 @@ async def test_document_numbers_are_masked(call, acme, upload, audited):
     assert "0000001234" not in str(await audited(acme.owner, "hrm."))
 
 
+async def test_a_document_number_is_cleared_unless_its_type_needs_one(
+    call, acme, upload, audited
+):
+    person = await acme.hire()
+    contract = (await upload(person, "Contract", number="0000001234"))["data"]
+    path = f"/documents/{contract['id']}/clear-number"
+    officer = await acme.member("hr_officer")
+    assert (await call(officer, "POST", path))["code"] == "FORBIDDEN"
+    assert (await call(acme.owner, "POST", path))["data"]["number"] is None
+    [entry] = await audited(acme.owner, "hrm.document.number.clear")
+    assert "1234" not in str(entry["changes"])
+
+    nid = (await upload(person, "NID", number="0000001234"))["data"]
+    answer = await call(acme.owner, "POST", f"/documents/{nid['id']}/clear-number")
+    assert answer["code"] == "NUMBER_REQUIRED"
+
+
 async def test_replacing_keeps_the_old_version(call, acme, upload, types, files):
     person = await acme.hire()
     first = (await upload(person))["data"]
@@ -205,7 +223,7 @@ async def test_reminders_by_email_if_the_company_wants(call, acme, upload, outbo
     await upload(person, expires_on=day(0))
     await remind_expiring_documents({})
     assert outbox == []
-    body = {"employee_code_pattern": "E{seq}", "email_document_reminders": True}
+    body = HRM_SETTINGS | {"email_document_reminders": True}
     await call(acme.owner, "PUT", "/settings", body)
     await upload(person, title="Visa", expires_on=day(3))
     await remind_expiring_documents({})

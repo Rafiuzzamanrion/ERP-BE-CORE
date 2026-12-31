@@ -1,4 +1,9 @@
-from app.core.exceptions import AppException, ConflictError, NotFoundError
+from app.core.exceptions import (
+    AppException,
+    ConflictError,
+    FieldsError,
+    NotFoundError,
+)
 
 
 def on_field(field: str, message: str) -> list[dict]:
@@ -83,15 +88,9 @@ class JobNotPlannedError(ConflictError):
     message = "Only a change that has not started can be cancelled"
 
 
-class CustomFieldError(AppException):
-    status_code = 422
-    code = "VALIDATION_ERROR"
-    message = "Validation failed"
-
+class CustomFieldError(FieldsError):
     def __init__(self, errors: dict[str, str]):
-        super().__init__(
-            errors=[{"field": f"custom.{k}", "message": v} for k, v in errors.items()]
-        )
+        super().__init__({f"custom.{key}": text for key, text in errors.items()})
 
 
 class DocumentNotFoundError(NotFoundError):
@@ -115,10 +114,80 @@ class DocumentTooLargeError(AppException):
     message = "The file is too large"
 
 
-class FieldsError(AppException):
-    status_code = 422
-    code = "VALIDATION_ERROR"
-    message = "Validation failed"
+class NumberRequiredError(ConflictError):
+    code = "NUMBER_REQUIRED"
+    message = "This type of document needs a number. Replace the document instead"
 
-    def __init__(self, errors: dict[str, str]):
-        super().__init__(errors=[{"field": k, "message": v} for k, v in errors.items()])
+
+class LifecyclePendingError(ConflictError):
+    code = "LIFECYCLE_PENDING"
+    message = "This employee has the same kind of change waiting already"
+
+
+class LifecycleClosedError(ConflictError):
+    code = "LIFECYCLE_CLOSED"
+    message = "Only a change that has not been applied can be cancelled"
+
+
+class InvalidImportFileError(AppException):
+    code = "INVALID_IMPORT_FILE"
+    message = "Use the template, saved as .xlsx or .csv"
+
+
+class ImportFileTooLargeError(AppException):
+    status_code = 413
+    code = "IMPORT_FILE_TOO_LARGE"
+    message = "The file is too large"
+
+
+class ImportTooManyRowsError(AppException):
+    code = "IMPORT_TOO_MANY_ROWS"
+    message = "The file has too many rows. Split it into smaller files"
+
+
+class ImportColumnsError(AppException):
+    """`errors` has the headings, as `unknown`, `repeated` or `missing`."""
+
+    status_code = 422
+    code = "IMPORT_COLUMNS"
+    message = "The headings do not match the template"
+
+    def __init__(self, unknown: list[str], repeated: list[str], missing: list[str]):
+        kinds = {"unknown": unknown, "repeated": repeated, "missing": missing}
+        super().__init__(
+            errors=[
+                {"field": kind, "message": name}
+                for kind, names in kinds.items()
+                for name in names[:20]
+            ]
+        )
+
+
+class NothingToImportError(AppException):
+    code = "NOTHING_TO_IMPORT"
+    message = "The file has no rows that can be imported"
+
+
+class ImportCheckOldError(ConflictError):
+    code = "IMPORT_CHECK_OLD"
+    message = "The check is older than 30 minutes. Check the file again"
+
+
+class ImportClosedError(ConflictError):
+    code = "IMPORT_CLOSED"
+    message = "This import has started already"
+
+
+class ImportFileGoneError(ConflictError):
+    code = "IMPORT_FILE_GONE"
+    message = "The file has been deleted. Upload it again"
+
+
+class ImportFileChangedError(ConflictError):
+    code = "IMPORT_FILE_CHANGED"
+    message = "The stored file is not the one that was checked"
+
+
+class ImportRowsChangedError(ConflictError):
+    code = "IMPORT_ROWS_CHANGED"
+    message = "Something changed since the check. Check the file again"

@@ -1,13 +1,18 @@
 from enum import StrEnum
 
 from app.core.permissions import PermissionDef, RoleTemplate, Scope
+from app.modules.approvals.constants import EVERY_MEMBER
+from app.modules.approvals.constants import PERMISSIONS as APPROVAL_PERMISSIONS
 from app.modules.audit.constants import PERMISSIONS as AUDIT_PERMISSIONS
 from app.modules.hrm_core.constants import (
     DOCUMENT_MANAGE,
     DOCUMENT_READ,
     EMPLOYEE_CREATE,
+    EMPLOYEE_IMPORT,
     EMPLOYEE_READ,
     EMPLOYEE_UPDATE,
+    LIFECYCLE_READ,
+    LIFECYCLE_REQUEST,
     ORG_READ,
     SENSITIVE_READ,
 )
@@ -30,11 +35,15 @@ PERMISSIONS: dict[str, PermissionDef] = {
         PermissionDef(ROLE_MANAGE, "Create, edit and delete custom roles"),
         PermissionDef(ROLE_ASSIGN, "Give roles to users"),
         *AUDIT_PERMISSIONS,
+        *APPROVAL_PERMISSIONS,
         *HRM_PERMISSIONS,
     ]
 }
 
-EVERYTHING = dict.fromkeys(PERMISSIONS, Scope.ALL)
+# The widest scope that each permission has.
+EVERYTHING = {code: p.scopes[-1] for code, p in PERMISSIONS.items()}
+# What every member may do without a role, for their own part only.
+BASIC_ACCESS: dict[str, Scope] = {**EVERY_MEMBER}
 OWNER_ONLY = frozenset(code for code, p in PERMISSIONS.items() if p.owner_only)
 
 OWNER_ROLE = "tenant_owner"
@@ -69,6 +78,9 @@ ROLE_TEMPLATES = [
                 EMPLOYEE_UPDATE,
                 DOCUMENT_READ,
                 DOCUMENT_MANAGE,
+                LIFECYCLE_REQUEST,
+                LIFECYCLE_READ,
+                EMPLOYEE_IMPORT,
             ],
             Scope.ALL,
         ),
@@ -84,7 +96,7 @@ ROLE_TEMPLATES = [
     RoleTemplate(
         "employee",
         "Employee",
-        {EMPLOYEE_READ: Scope.OWN, DOCUMENT_READ: Scope.OWN},
+        dict.fromkeys([EMPLOYEE_READ, DOCUMENT_READ, LIFECYCLE_READ], Scope.OWN),
         module="hrm",
     ),
 ]

@@ -1,6 +1,6 @@
 """Background jobs. The rest of the app uses only this file, so arq can be swapped."""
 
-from arq import create_pool, cron
+from arq import create_pool, cron, func
 from arq.connections import ArqRedis, RedisSettings
 from arq.cron import CronJob
 
@@ -38,6 +38,11 @@ async def close_queue() -> None:
         _pool = None
 
 
+def long_job(job, minutes: int):
+    """A job that may take longer than an email."""
+    return func(job, timeout=minutes * 60)
+
+
 def every_seconds(job, seconds: int) -> CronJob:
     return cron(job, second=set(range(0, 60, seconds)), run_at_startup=True)
 
@@ -54,6 +59,11 @@ def every_night(job, minute: int) -> CronJob:
 def every_morning(job, hour: int) -> CronJob:
     """Once a day, in the time zone of the worker."""
     return cron(job, hour=hour, minute=0, timeout=NIGHTLY_TIMEOUT)
+
+
+def every_day_at(job, hour: int, minute: int) -> CronJob:
+    """In the time zone of the worker."""
+    return cron(job, hour=hour, minute=minute, timeout=NIGHTLY_TIMEOUT)
 
 
 async def heartbeat(_ctx: dict) -> None:

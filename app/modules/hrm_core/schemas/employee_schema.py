@@ -107,7 +107,7 @@ class ContactInput(InputModel):
     address: optional_text(500) = None
 
 
-class RevealInput(InputModel):
+class NumberInput(InputModel):
     field: Literal["nid", "tin", "passport_number"]
 
 
@@ -201,6 +201,7 @@ class EmployeePublic(EmployeeListItem):
     passport_number: str | None
     present_address: dict | None
     permanent_address: dict | None
+    probation_end_date: date | None
     contract_end_date: date | None
     custom: dict
     can_delete: bool

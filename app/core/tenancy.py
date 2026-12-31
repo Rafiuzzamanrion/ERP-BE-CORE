@@ -9,7 +9,7 @@ Without a current tenant both layers show nothing.
 
 from uuid import UUID
 
-from sqlalchemy import Connection, ForeignKey, event, text
+from sqlalchemy import Connection, ForeignKey, ForeignKeyConstraint, event, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -28,6 +28,17 @@ class TenantMixin:
 
     tenant_id: Mapped[UUID] = mapped_column(
         ForeignKey("tenants.id", ondelete="RESTRICT"), index=True
+    )
+
+
+def tenant_ref(
+    column: str, table: str, ondelete: str = "RESTRICT"
+) -> ForeignKeyConstraint:
+    """Foreign key checks ignore RLS. Including the tenant keeps them inside it."""
+    return ForeignKeyConstraint(
+        ["tenant_id", column],
+        [f"{table}.tenant_id", f"{table}.id"],
+        ondelete=ondelete,
     )
 
 

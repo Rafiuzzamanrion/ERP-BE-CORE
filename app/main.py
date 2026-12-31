@@ -14,6 +14,7 @@ from app.core.sentry import init_sentry
 from app.core.socket import SocketIdentity, register_socket_handlers, sio
 from app.modules.auth.services.access_service import AccessService
 from app.modules.health.routes.health_route import router as health_router
+from app.startup import register_modules
 
 
 async def authenticate_socket(token: str) -> SocketIdentity:
@@ -34,6 +35,7 @@ def create_app() -> FastAPI:
     setup_logging()
     init_sentry()
     import_all_models()
+    register_modules()
     show_docs = settings.ENVIRONMENT is not Environment.PRODUCTION
     app = FastAPI(
         title="ERP-SoftQare API",

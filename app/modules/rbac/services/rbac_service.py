@@ -11,6 +11,7 @@ from app.core.tenancy import current_tenant_id
 from app.core.text import slugify
 from app.modules.audit.services.audit_service import AuditService
 from app.modules.rbac.constants import (
+    BASIC_ACCESS,
     OWNER_ONLY,
     PERMISSIONS,
     PLATFORM_ROLE_PERMISSIONS,
@@ -76,7 +77,10 @@ class RbacService:
         rows = await self.assignments.roles_for([membership_id])
         access = Access(
             permissions=merge_grants(
-                [grant for _, role in rows for grant in role.permissions.items()]
+                [
+                    *BASIC_ACCESS.items(),
+                    *(g for _, role in rows for g in role.permissions.items()),
+                ]
             ),
             requires_two_factor=any(role.requires_two_factor for _, role in rows),
             roles_version=version,

@@ -98,9 +98,13 @@ def files(monkeypatch) -> dict[str, bytes]:
     async def upload(key: str, content: bytes, _content_type: str) -> None:
         stored[key] = content
 
+    async def download(key: str) -> bytes:
+        return stored[key]
+
     async def delete(key: str) -> None:
         stored.pop(key, None)
 
     monkeypatch.setattr("app.integrations.storage.b2.upload_file", upload)
+    monkeypatch.setattr("app.integrations.storage.b2.download_file", download)
     monkeypatch.setattr("app.integrations.storage.b2.delete_file", delete)
     return stored

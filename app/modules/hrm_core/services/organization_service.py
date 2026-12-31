@@ -121,7 +121,7 @@ KINDS: dict[OrgKind, Kind] = {
         needed_by=(("departments", Department, "cost_centre_id"),),
     ),
 }
-# These come back masked, so a form that does not know them leaves them out.
+# These come back masked, so an empty one means "as it was".
 _MASKED = ("tin", "bin")
 
 
@@ -248,6 +248,19 @@ class OrganizationService:
             await self._record(kind, "update", row, before, {"logo_url": row.logo_url})
         return await self._one(kind, row)
 
+    async def clear_number(self, entity_id: UUID, field: str) -> LegalEntityPublic:
+        kind = OrgKind.LEGAL_ENTITY
+        async with transaction(self.session):
+            await self.settings.lock()
+            row = await self._get(kind, entity_id)
+            if getattr(row, field) is not None:
+                setattr(row, field, None)
+                await self.session.flush()
+                await self.audit.record(
+                    f"hrm.{kind}.number.clear", kind, row.id, after={"field": field}
+                )
+        return await self._one(kind, row)
+
     # --- Helpers -------------------------------------------------------------------
 
     async def _get(self, kind: OrgKind, row_id: UUID) -> OrgUnit:
@@ -260,7 +273,7 @@ class OrganizationService:
     def _values(data: InputModel) -> dict:
         values = data.model_dump()
         for name in _MASKED:
-            if name in values and name not in data.model_fields_set:
+            if values.get(name, "") is None:
                 del values[name]
         if "address" in values:
             values["address"] = Address.stored(values["address"])

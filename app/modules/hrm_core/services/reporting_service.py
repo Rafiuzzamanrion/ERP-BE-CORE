@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import Scope
 from app.core.timezone import today
+from app.modules.approvals.constants import MAX_LINE_LEVEL
+from app.modules.approvals.registry import Context, Person
 from app.modules.hrm_core.constants import EmployeeStatus, OrgKind
 from app.modules.hrm_core.exceptions import ReportingLoopError
 from app.modules.hrm_core.repositories.employee_repository import (
@@ -52,6 +54,35 @@ class ReportingService:
             await self.jobs.lines_from(start), employee_id, manager_id, start, end
         ):
             raise ReportingLoopError(field)
+
+    async def approval_chain(self, employee_id: UUID) -> Person | None:
+        """The accounts of the people above somebody, as of today."""
+        employee = await self.employees.get(employee_id)
+        if employee is None:
+            return None
+        jobs = await self.jobs.shown(today())
+        job = jobs[employee_id]
+        chain: list[UUID] = []
+        above = job.manager_employee_id
+        while above and len(chain) < MAX_LINE_LEVEL:
+            chain.append(above)
+            above = jobs[above].manager_employee_id
+        department = await self.organization.repository(OrgKind.DEPARTMENT).get(
+            job.department_id
+        )
+        people = await self.employees.many({*chain, department.head_employee_id})
+        head = people.get(department.head_employee_id)
+        return Person(
+            user_id=employee.user_id,
+            managers=tuple(people[key].user_id for key in chain),
+            department_head=head.user_id if head else None,
+            context=Context(
+                employee_id=employee_id,
+                department_id=job.department_id,
+                branch_id=job.branch_id,
+                legal_entity_id=job.legal_entity_id,
+            ),
+        )
 
     async def org_chart(self) -> list[OrgChartNode]:
         jobs = await self.jobs.shown(today())

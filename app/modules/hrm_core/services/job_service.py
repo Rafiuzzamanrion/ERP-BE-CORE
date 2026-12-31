@@ -33,6 +33,7 @@ from app.modules.hrm_core.schemas.employee_schema import (
     JobPublic,
 )
 from app.modules.hrm_core.services import job_history_rules as rules
+from app.modules.hrm_core.services import lifecycle_rules
 from app.modules.hrm_core.services.organization_service import OrganizationService
 from app.modules.hrm_core.services.reporting_service import ReportingService
 from app.modules.users.services.user_service import UserService
@@ -103,17 +104,25 @@ class JobService:
 
     # --- Changing ------------------------------------------------------------------
 
-    async def start(self, employee_id: UUID, data: JobInput, joined: date) -> None:
+    async def start(
+        self,
+        employee_id: UUID,
+        data: JobInput,
+        joined: date,
+        *,
+        is_checked: bool = False,
+    ) -> None:
         """The first row. Errors name the fields below `job`."""
         values = data.model_dump()
-        await self._check_refs(None, values, "job.")
-        await self.reporting.check_manager(
-            employee_id,
-            data.manager_employee_id,
-            joined,
-            None,
-            "job.manager_employee_id",
-        )
+        if not is_checked:
+            await self._check_refs(None, values, "job.")
+            await self.reporting.check_manager(
+                employee_id,
+                data.manager_employee_id,
+                joined,
+                None,
+                "job.manager_employee_id",
+            )
         await self.jobs.add(
             EmployeeJob(
                 employee_id=employee_id,
@@ -177,6 +186,62 @@ class JobService:
             self._publish(employee_id, row, fields)
         return next(r for r in await self.history(employee_id) if r.id == row.id)
 
+    async def check(self, employee_id: UUID, start: date, changes: dict) -> None:
+        """Whether `apply` would work today. Errors name the fields below `changes`."""
+        await self._prepare(employee_id, start, changes)
+
+    async def values_on(self, employee_id: UUID, day: date) -> dict:
+        row = rules.shown_on(await self.jobs.of_employee(employee_id), day)
+        return {name: getattr(row, name) for name in FIELDS}
+
+    async def apply(
+        self,
+        employee_id: UUID,
+        start: date,
+        changes: dict,
+        *,
+        reason: JobReason,
+        note: str,
+        created_by: UUID | None,
+    ) -> EmployeeJob:
+        """Write what a lifecycle action changes. Its service writes the audit entry.
+
+        Planned rows after it get the new values too, unless they changed that field
+        themselves.
+        """
+        async with transaction(self.session):
+            await self.settings.lock()
+            place, old, values, carried = await self._prepare(
+                employee_id, start, changes
+            )
+            for field, rows in carried.items():
+                for row in rows:
+                    setattr(row, field, values[field])
+            if place.replaces:
+                row = place.replaces
+                for name, value in values.items():
+                    setattr(row, name, value)
+                if row.reason is not JobReason.HIRE:
+                    row.reason = reason
+                row.note = note
+                await self.session.flush()
+            else:
+                old.effective_to = start - ONE_DAY
+                await self.session.flush()
+                row = await self.jobs.add(
+                    EmployeeJob(
+                        employee_id=employee_id,
+                        effective_from=start,
+                        effective_to=place.end,
+                        reason=reason,
+                        note=note,
+                        created_by=created_by,
+                        **values,
+                    )
+                )
+            self._publish(employee_id, row, sorted(changes))
+        return row
+
     async def cancel(self, employee_id: UUID, job_id: UUID) -> None:
         async with transaction(self.session):
             await self.settings.lock()
@@ -234,6 +299,35 @@ class JobService:
         await self.session.flush()
 
     # --- Helpers -------------------------------------------------------------------
+
+    async def _prepare(self, employee_id: UUID, start: date, changes: dict) -> tuple:
+        """Where the new row goes, the row it follows, its values, and which planned
+        rows get them too."""
+        rows = await self.jobs.of_employee(employee_id)
+        try:
+            place = rules.place(rows, start)
+        except rules.BeforeJoining:
+            raise InvalidJobDateError(
+                "effective_from", "Choose a day from the joining date on"
+            ) from None
+        old = place.replaces or place.closes
+        values = {name: getattr(old, name) for name in FIELDS} | changes
+        later = rows[rows.index(old) + 1 :]
+        carried = {
+            name: lifecycle_rules.carried(later, name, getattr(old, name))
+            for name in changes
+        }
+        await self._check_refs(old, values, "changes.")
+        if "manager_employee_id" in changes:
+            last = (carried["manager_employee_id"] or [old])[-1]
+            await self.reporting.check_manager(
+                employee_id,
+                values["manager_employee_id"],
+                start,
+                last.effective_to,
+                "changes.manager_employee_id",
+            )
+        return place, old, values, carried
 
     async def _check_refs(
         self, old: EmployeeJob | None, values: dict, prefix: str

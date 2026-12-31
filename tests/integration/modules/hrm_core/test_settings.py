@@ -2,9 +2,20 @@ async def test_the_code_pattern(call, acme, audited):
     settings = (await call(acme.owner, "GET", "/settings"))["data"]
     assert settings["employee_code_pattern"] == "EMP-{seq:04}"
     assert settings["next_employee_code"] == "EMP-0001"
-    body = {"employee_code_pattern": "A{seq}", "email_document_reminders": True}
+    assert settings["probation_months"] == 6
+    assert settings["contract_reminder_days"] == [60, 30, 7]
+    body = {
+        "employee_code_pattern": "A{seq}",
+        "email_document_reminders": True,
+        "probation_months": 3,
+        "probation_extension_months": 0,
+        "confirmation_reminder_days": [14],
+        "contract_reminder_days": [30],
+    }
     saved = (await call(acme.owner, "PUT", "/settings", body))["data"]
     assert saved["next_employee_code"] == "A1"
+    assert saved["probation_months"] == 3
+    assert saved["confirmation_reminder_days"] == [14]
     assert len(await audited(acme.owner, "hrm.settings.update")) == 1
     answer = await call(
         acme.owner, "PUT", "/settings", body | {"employee_code_pattern": "A"}

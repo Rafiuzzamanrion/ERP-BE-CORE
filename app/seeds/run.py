@@ -20,6 +20,7 @@ from app.seeds.dev_accounts import seed_dev_accounts
 from app.seeds.dev_hrm import seed_dev_hrm
 from app.seeds.email_templates import EMAIL_TEMPLATES
 from app.seeds.plans import PLANS
+from app.startup import register_modules
 
 
 async def seed(session: AsyncSession) -> None:
@@ -34,6 +35,7 @@ async def main(*, dev: bool) -> None:
     if dev and settings.is_deployed:
         raise SystemExit("--dev is only for local development")
     import_all_models()
+    register_modules()
     init_database()
     async with session_factory() as session:
         await seed(session)

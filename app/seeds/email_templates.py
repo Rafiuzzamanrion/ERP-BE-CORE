@@ -54,6 +54,14 @@ EMAIL_TEMPLATES: dict[str, dict[str, str]] = {
         ),
         "text": ("Hello {{ name }},\n\n{{ title }}\n\n{{ body }}\n\n{{ link }}\n"),
     },
+    "notification": {
+        "subject": "{{ title }}",
+        "html": _page(
+            "<p>Hello {{ name }},</p><p><b>{{ title }}</b></p>"
+            '<p><a href="{{ link }}">Open ERP-SoftQare</a></p>'
+        ),
+        "text": "Hello {{ name }},\n\n{{ title }}\n\n{{ link }}\n",
+    },
     "platform_alert": {
         "subject": "ERP-SoftQare: {{ title }}",
         "html": _page(

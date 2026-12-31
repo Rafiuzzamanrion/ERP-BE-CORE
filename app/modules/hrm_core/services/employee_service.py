@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
+from datetime import date
 from uuid import UUID, uuid7
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,10 +9,10 @@ from app.core.crypto import blind_index
 from app.core.csv import build_csv
 from app.core.database import transaction
 from app.core.events import publish_event
-from app.core.exceptions import ForbiddenError, NotFoundError
+from app.core.exceptions import FieldsError, ForbiddenError, NotFoundError
 from app.core.permissions import Scope
 from app.core.tenancy import current_tenant_id
-from app.core.timezone import today, utcnow
+from app.core.timezone import add_months, today, utcnow
 from app.integrations.storage.cloudinary import StoredImage
 from app.integrations.storage.images import swap_image
 from app.modules.audit.services.audit_service import AuditService
@@ -20,6 +21,7 @@ from app.modules.hrm_core.constants import (
     EMPLOYEE_UPDATE,
     EXPORT_LIMIT,
     SENSITIVE_READ,
+    EmployeeStatus,
 )
 from app.modules.hrm_core.events import EMPLOYEE_CREATED, EMPLOYEE_UPDATED
 from app.modules.hrm_core.exceptions import (
@@ -27,7 +29,6 @@ from app.modules.hrm_core.exceptions import (
     CustomFieldError,
     EmployeeNotDeletableError,
     EmployeeNotFoundError,
-    FieldsError,
     InUseError,
     InvalidReferenceError,
 )
@@ -38,6 +39,7 @@ from app.modules.hrm_core.repositories.employee_repository import (
     EmployeeRepository,
     JobRepository,
 )
+from app.modules.hrm_core.repositories.lifecycle_repository import LifecycleRepository
 from app.modules.hrm_core.repositories.organization_repository import (
     DepartmentRepository,
     SettingsRepository,
@@ -65,6 +67,8 @@ from app.modules.users.services.membership_service import MembershipService
 INDEXED = {"nid": "nid_index", "passport_number": "passport_index"}
 MASKED = ("nid", "tin", "passport_number")
 ADDRESSES = ("present_address", "permanent_address")
+# Probation has not ended yet, or not even begun.
+BEFORE_CONFIRMATION = (EmployeeStatus.ONBOARDING, EmployeeStatus.PROBATION)
 # These always have a value: leaving them empty changes nothing.
 REQUIRED = ("first_name", "last_name", "join_date", "status")
 
@@ -91,6 +95,7 @@ class EmployeeService:
         self.contacts = ContactRepository(session)
         self.documents = DocumentRepository(session)
         self.departments = DepartmentRepository(session)
+        self.lifecycle = LifecycleRepository(session)
         self.job_rows = JobRepository(session)
         self.jobs = JobService(session)
         self.reporting = ReportingService(session)
@@ -179,34 +184,54 @@ class EmployeeService:
 
     async def create(self, data: EmployeeCreate) -> EmployeePublic:
         async with transaction(self.session):
-            values = self._stored(
-                data.model_dump(exclude={"job", "custom", "contacts"})
-            )
-            await self._check_account(values["user_id"], None)
-            custom = await self._custom(data.custom, {})
-            employee = await self.employees.add(
-                Employee(
-                    id=uuid7(),
-                    employee_code=await self.settings.take_code(data.join_date),
-                    custom=custom,
-                    **values,
-                )
-            )
-            await self.jobs.start(employee.id, data.job, data.join_date)
-            for contact in data.contacts:
-                await self._add_contact(employee.id, contact)
-            await self.audit.record(
-                "hrm.employee.create",
-                "employee",
-                employee.id,
-                after={
-                    "employee_code": employee.employee_code,
-                    "name": employee.name,
-                    "join_date": data.join_date,
-                },
-            )
-            self._publish(EMPLOYEE_CREATED, employee)
+            employee = await self.add(data)
         return await self.detail(employee)
+
+    async def add(
+        self,
+        data: EmployeeCreate,
+        *,
+        code: str | None = None,
+        reserved: Container[str] = frozenset(),
+        import_id: UUID | None = None,
+    ) -> Employee:
+        """Inside the caller's transaction.
+
+        An import has checked its references and managers for all rows at once, brings
+        its own codes, and has `reserved` those that are still to come.
+        """
+        values = self._stored(data.model_dump(exclude={"job", "custom", "contacts"}))
+        await self._check_account(values["user_id"], None)
+        custom = await self._custom(data.custom, {})
+        employee = await self.employees.add(
+            Employee(
+                id=uuid7(),
+                employee_code=code
+                or await self.settings.take_code(data.join_date, reserved),
+                custom=custom,
+                probation_end_date=await self._probation_end(
+                    data.status, data.join_date
+                ),
+                **values,
+            )
+        )
+        await self.jobs.start(
+            employee.id, data.job, data.join_date, is_checked=import_id is not None
+        )
+        for contact in data.contacts:
+            await self._add_contact(employee.id, contact)
+        after = {
+            "employee_code": employee.employee_code,
+            "name": employee.name,
+            "join_date": data.join_date,
+        }
+        if import_id:
+            after["import_id"] = str(import_id)
+        await self.audit.record(
+            "hrm.employee.create", "employee", employee.id, after=after
+        )
+        self._publish(EMPLOYEE_CREATED, employee)
+        return employee
 
     async def update(
         self, employee: Employee, data: EmployeeUpdate, access: Access
@@ -215,7 +240,8 @@ class EmployeeService:
             await self.settings_rows.lock()
             await self.session.refresh(employee)
             values = data.model_dump(exclude_unset=True)
-            for name in REQUIRED:
+            # The numbers come back masked, so an empty one means "as it was".
+            for name in (*REQUIRED, *MASKED):
                 if name in values and values[name] is None:
                     del values[name]
             if "user_id" in values and values["user_id"] != employee.user_id:
@@ -231,6 +257,7 @@ class EmployeeService:
             changed = {k: v for k, v in values.items() if v != before[k]}
             if "join_date" in changed:
                 await self.jobs.move_start(employee.id, changed["join_date"])
+            await self._move_probation(employee, changed, before)
             for name, value in changed.items():
                 setattr(employee, name, value)
             await self.session.flush()
@@ -244,6 +271,23 @@ class EmployeeService:
                     after={name: changed[name] for name in fields},
                 )
                 self._publish(EMPLOYEE_UPDATED, employee, fields=fields)
+        return await self.detail(employee)
+
+    async def clear_number(self, employee: Employee, field: str) -> EmployeePublic:
+        async with transaction(self.session):
+            await self.settings_rows.lock()
+            await self.session.refresh(employee)
+            if getattr(employee, field) is not None:
+                for name in self._stored({field: None}):
+                    setattr(employee, name, None)
+                await self.session.flush()
+                await self.audit.record(
+                    "hrm.employee.number.clear",
+                    "employee",
+                    employee.id,
+                    after={"field": field},
+                )
+                self._publish(EMPLOYEE_UPDATED, employee, fields=[field])
         return await self.detail(employee)
 
     async def set_photo(
@@ -275,6 +319,7 @@ class EmployeeService:
             ):
                 raise EmployeeNotDeletableError
             usage = {
+                "lifecycle": await self.lifecycle.count_open(employee_id),
                 "employees": await self.job_rows.count_reports(employee_id),
                 "departments": await self.departments.headed_by(employee_id),
             }
@@ -378,6 +423,28 @@ class EmployeeService:
             )
             for row in rows
         ]
+
+    async def _probation_end(self, status: EmployeeStatus, joined: date) -> date | None:
+        if status not in BEFORE_CONFIRMATION:
+            return None
+        settings = await self.settings_rows.read()
+        return add_months(joined, settings.probation_months)
+
+    async def _move_probation(
+        self, employee: Employee, changed: dict, before: dict
+    ) -> None:
+        """Probation counts from the joining date, unless it was extended."""
+        if not changed.keys() & {"status", "join_date"}:
+            return
+        status = changed.get("status", employee.status)
+        old = await self._probation_end(EmployeeStatus.PROBATION, employee.join_date)
+        if employee.probation_end_date in (None, old):
+            end = await self._probation_end(
+                status, changed.get("join_date", employee.join_date)
+            )
+            if end and end != employee.probation_end_date:
+                before["probation_end_date"] = employee.probation_end_date
+                changed["probation_end_date"] = end
 
     def _stored(self, values: dict) -> dict:
         """The values as the table holds them, with the blind indexes."""
